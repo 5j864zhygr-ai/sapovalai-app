@@ -124,11 +124,11 @@ function pickFiles({ accept = 'image/*', multiple = false } = {}) {
 }
 
 /* ---------- Ekrano karkasas ---------- */
-const TABS = [['home', '🏠', 'Pradžia'], ['calendar', '📅', 'Kalendorius'], ['lists', '✅', 'Sąrašai'], ['chat', '💬', 'Pokalbiai'], ['more', '☰', 'Daugiau']];
-const MORE = [['photos', '🖼️', 'Nuotraukos'], ['places', '📍', 'Vietos'], ['contacts', '📇', 'Kontaktai'], ['docs', '📁', 'Dokumentai'], ['recipes', '🍲', 'Receptai'], ['meals', '🍽️', 'Patiekalai'], ['budget', '💶', 'Biudžetas'], ['settings', '⚙️', 'Nustatymai']];
+const TABS = [['home', '🏠', 'Pradžia'], ['calendar', '📅', 'Kalendorius'], ['chat', '💬', 'Pokalbiai']];
+const MODULES = [['lists', '🛒', 'Sąrašai'], ['photos', '🖼️', 'Nuotraukos'], ['places', '📍', 'Vietos'], ['contacts', '📇', 'Kontaktai'], ['docs', '📁', 'Dokumentai'], ['recipes', '🍲', 'Receptai'], ['meals', '🍽️', 'Patiekalai'], ['budget', '💶', 'Biudžetas'], ['settings', '⚙️', 'Nustatymai']];
 function layout(title, content, { back, fab, activeTab } = {}) {
   const tab = activeTab || (location.hash.slice(2).split('/')[0] || 'home');
-  const tabOn = TABS.some(t => t[0] === tab) ? tab : 'more';
+  const tabOn = TABS.some(t => t[0] === tab) ? tab : 'home';
   $app.replaceChildren(...[
     h('header', { class: 'top' }, back && h('button', { class: 'back', onclick: () => history.back() }, '‹ Atgal'), h('h1', {}, title)),
     h('main', {}, content),
@@ -189,9 +189,8 @@ async function loadMembers() {
 /* ---------- Pradžia ---------- */
 async function homeView() {
   const today = new Date(); const start = new Date(today); start.setHours(0, 0, 0, 0);
-  const [evs, items, meals, msgs, budget] = await Promise.all([
+  const [evs, meals, msgs, budget] = await Promise.all([
     q(sb.from('events').select('*').eq('family_id', fid()).gte('starts_at', start.toISOString()).lt('starts_at', addDays(start, 3).toISOString()).order('starts_at')),
-    q(sb.from('list_items').select('*, lists(name)').eq('family_id', fid()).eq('done', false).eq('assignee', S.user.id).order('due_date', { nullsFirst: false }).limit(8)),
     q(sb.from('meals').select('*, recipes(title)').eq('family_id', fid()).eq('date', ymd(today))),
     q(sb.from('messages').select('*').eq('family_id', fid()).order('created_at', { ascending: false }).limit(3)),
     q(sb.from('budget_entries').select('amount,kind').eq('family_id', fid()).gte('date', ymd(new Date(today.getFullYear(), today.getMonth(), 1))))
@@ -200,12 +199,10 @@ async function homeView() {
   const inc = budget.filter(b => b.kind === 'income').reduce((a, b) => a + +b.amount, 0);
   layout(`Labas, ${S.me?.display_name || ''}`, [
     h('p', { class: 'muted', style: 'margin:0 0 12px' }, dayLabel(today)),
+    h('div', { class: 'tiles', style: 'margin-bottom:14px' }, MODULES.map(([id, i, l]) => h('a', { class: 'tile', href: '#/' + id }, h('span', { class: 'i' }, i), l))),
     h('div', { class: 'card' }, h('h3', {}, 'Artimiausi įvykiai'),
       evs.length ? evs.map(eventRow) : h('div', { class: 'muted small' }, 'Per 3 dienas įvykių nėra'),
       h('a', { href: '#/calendar', class: 'btn ghost' }, 'Visas kalendorius →')),
-    h('div', { class: 'card' }, h('h3', {}, 'Mano užduotys'),
-      items.length ? items.map(i => h('div', { class: 'row' }, h('button', { class: 'check', onclick: async () => { await q(sb.from('list_items').update({ done: true }).eq('id', i.id)); homeView(); } }),
-        h('div', { class: 'grow' }, h('div', { class: 't' }, i.text), h('div', { class: 's' }, i.lists?.name, i.due_date && ' · iki ' + i.due_date)))) : h('div', { class: 'muted small' }, 'Jums priskirtų užduočių nėra')),
     h('div', { class: 'card' }, h('h3', {}, 'Šiandien valgome'),
       meals.length ? meals.map(m => h('div', { class: 'slot' }, h('span', { class: 'lb' }, m.slot), m.recipes?.title || m.title)) : h('div', { class: 'muted small' }, 'Neplanuota'),
       h('a', { href: '#/meals', class: 'btn ghost' }, 'Patiekalų planas →')),
@@ -288,15 +285,14 @@ async function listsView() {
   ]);
   const cnt = id => { const a = items.filter(i => i.list_id === id); return `${a.filter(i => !i.done).length} liko iš ${a.length}`; };
   layout('Sąrašai', lists.length ? h('div', { class: 'card' }, lists.map(l => h('a', { class: 'row', href: '#/list/' + l.id, style: 'text-decoration:none;color:inherit' },
-    h('span', { style: 'font-size:22px' }, l.kind === 'shopping' ? '🛒' : '📝'), h('div', { class: 'grow' }, h('div', { class: 't' }, l.name), h('div', { class: 's' }, cnt(l.id))), h('span', { class: 'muted' }, '›'))))
-    : h('div', { class: 'empty' }, 'Sukurkite pirmą sąrašą, pvz. „Pirkiniai“ arba „Namų darbai“'),
-  { fab: () => listForm() });
+    h('span', { style: 'font-size:22px' }, '🛒'), h('div', { class: 'grow' }, h('div', { class: 't' }, l.name), h('div', { class: 's' }, cnt(l.id))), h('span', { class: 'muted' }, '›'))))
+    : h('div', { class: 'empty' }, 'Sukurkite pirmą sąrašą, pvz. „Pirkiniai“'),
+  { back: true, fab: () => listForm() });
 }
 function listForm(l) {
   const name = inp({ value: l?.name || '', placeholder: 'pvz. Pirkiniai' });
-  let kind = l?.kind || 'todo';
-  const seg = h('div', { class: 'seg' }, [['todo', 'Užduotys'], ['shopping', 'Pirkiniai']].map(([k, t]) => { const b = h('button', { type: 'button', class: k === kind ? 'on' : '', onclick: () => { kind = k; seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); } }, t); return b; }));
-  sheet(l ? 'Sąrašas' : 'Naujas sąrašas', [field('Pavadinimas', name), seg], {
+  const kind = 'shopping';
+  sheet(l ? 'Sąrašas' : 'Naujas sąrašas', [field('Pavadinimas', name)], {
     onSave: async () => {
       if (!name.value.trim()) return false;
       if (l) await q(sb.from('lists').update({ name: name.value.trim(), kind }).eq('id', l.id));
@@ -312,26 +308,25 @@ async function listView(id) {
     q(sb.from('list_items').select('*').eq('list_id', id).order('done').order('created_at'))
   ]);
   if (!l) { location.hash = '#/lists'; return; }
-  const add = inp({ class: 'inp', placeholder: l.kind === 'shopping' ? 'Ką nupirkti?' : 'Nauja užduotis' });
+  const add = inp({ class: 'inp', placeholder: 'Pridėti į sąrašą' });
   const doAdd = async () => { const t = add.value.trim(); if (!t) return; add.value = ''; await q(sb.from('list_items').insert({ family_id: fid(), list_id: id, text: t })); listView(id).then(() => document.querySelector('.add-row .inp')?.focus()); };
   add.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
   const open = items.filter(i => !i.done), done = items.filter(i => i.done);
   const row = i => h('div', { class: 'row' + (i.done ? ' done' : '') },
     h('button', { class: 'check' + (i.done ? ' on' : ''), onclick: async () => { await q(sb.from('list_items').update({ done: !i.done }).eq('id', i.id)); listView(id); } }, i.done ? '✓' : ''),
-    h('div', { class: 'grow', onclick: () => itemForm(i) }, h('div', { class: 't' }, i.text), (i.assignee || i.due_date) && h('div', { class: 's' }, [member(i.assignee)?.display_name, i.due_date && 'iki ' + i.due_date].filter(Boolean).join(' · '))),
-    i.assignee && h('span', { class: 'dot', style: `background:${member(i.assignee)?.color}` }));
+    h('div', { class: 'grow', onclick: () => itemForm(i) }, h('div', { class: 't' }, i.text)));
   layout(l.name, [
     h('div', { class: 'add-row' }, add, h('button', { class: 'btn', onclick: doAdd }, 'Pridėti')),
-    h('div', { class: 'card' }, open.length ? open.map(row) : h('div', { class: 'muted small' }, 'Viskas atlikta 🎉')),
-    done.length > 0 && h('div', { class: 'card' }, h('h3', {}, `Atlikta (${done.length})`), done.map(row),
-      h('button', { class: 'btn ghost', onclick: async () => { await q(sb.from('list_items').delete().eq('list_id', id).eq('done', true)); listView(id); } }, 'Išvalyti atliktus')),
+    h('div', { class: 'card' }, open.length ? open.map(row) : h('div', { class: 'muted small' }, 'Sąrašas tuščias')),
+    done.length > 0 && h('div', { class: 'card' }, h('h3', {}, `Pažymėta (${done.length})`), done.map(row),
+      h('button', { class: 'btn ghost', onclick: async () => { await q(sb.from('list_items').delete().eq('list_id', id).eq('done', true)); listView(id); } }, 'Išvalyti pažymėtus')),
     h('button', { class: 'btn ghost', onclick: () => listForm(l) }, 'Sąrašo nustatymai')
-  ], { back: true, activeTab: 'lists' });
+  ], { back: true });
 }
 function itemForm(i) {
-  const text = inp({ value: i.text }); const who = memberSelect(i.assignee); const due = inp({ type: 'date', value: i.due_date || '' });
-  sheet('Užduotis', [field('Tekstas', text), field('Atsakingas', who), field('Terminas', due)], {
-    onSave: async () => { await q(sb.from('list_items').update({ text: text.value.trim() || i.text, assignee: who.value || null, due_date: due.value || null }).eq('id', i.id)); route(); },
+  const text = inp({ value: i.text });
+  sheet('Sąrašo įrašas', [field('Tekstas', text)], {
+    onSave: async () => { await q(sb.from('list_items').update({ text: text.value.trim() || i.text }).eq('id', i.id)); route(); },
     onDelete: async () => { await q(sb.from('list_items').delete().eq('id', i.id)); route(); }
   });
 }
@@ -352,13 +347,28 @@ async function chatView() {
   layout('Pokalbiai', [list, h('div', { class: 'composer' }, h('button', { class: 'icon-btn', onclick: photo }, '📷'), box, h('button', { class: 'icon-btn', onclick: send }, '➤'))]);
   window.scrollTo(0, document.body.scrollHeight);
 }
+function linkify(text) {
+  const parts = String(text).split(/(https?:\/\/[^\s]+|www\.[^\s]+)/g);
+  return parts.map((p, i) => i % 2 ? h('a', { href: p.startsWith('http') ? p : 'https://' + p, target: '_blank', rel: 'noopener' }, p) : p);
+}
+async function deleteMessage(m) {
+  if (!confirm(m.photo_path ? 'Ištrinti šią nuotrauką iš pokalbio?' : 'Ištrinti šią žinutę?')) return;
+  try {
+    await q(sb.from('messages').delete().eq('id', m.id));
+    if (m.photo_path) {
+      await q(sb.from('photos').delete().eq('family_id', fid()).eq('path', m.photo_path));
+      await sb.storage.from('family').remove([m.photo_path]);
+    }
+    document.querySelector(`.msg[data-id="${m.id}"]`)?.remove();
+  } catch (x) { err(x); }
+}
 function msgBubble(m, url) {
   const mine = m.user_id === S.user.id; const who = member(m.user_id);
-  return h('div', { class: 'msg' + (mine ? ' me' : '') },
+  return h('div', { class: 'msg' + (mine ? ' me' : ''), 'data-id': m.id },
     !mine && h('div', { class: 'who', style: `color:${who?.color}` }, who?.display_name || '?'),
-    m.body && h('div', {}, m.body),
+    m.body && h('div', {}, linkify(m.body)),
     m.photo_path && h('img', { src: url(m.photo_path), loading: 'lazy', onclick: () => viewer(url(m.photo_path)) }),
-    h('div', { class: 'when' }, hm(new Date(m.created_at))));
+    h('div', { class: 'when' }, mine && h('button', { class: 'del', 'aria-label': 'Ištrinti', onclick: () => deleteMessage(m) }, 'Ištrinti'), hm(new Date(m.created_at))));
 }
 
 /* Realaus laiko atnaujinimai */
@@ -374,6 +384,7 @@ function subscribe() {
         list.append(msgBubble(m, url)); window.scrollTo(0, document.body.scrollHeight);
       } else if (m.user_id !== S.user.id) toast(`💬 ${member(m.user_id)?.display_name}: ${m.body || 'nuotrauka'}`);
     })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, p => { document.querySelector(`.msg[data-id="${p.old?.id}"]`)?.remove(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'list_items', filter: `family_id=eq.${fid()}` }, () => { if (location.hash.startsWith('#/list/') && !document.querySelector('.sheet') && document.activeElement?.tagName !== 'INPUT') route(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'events', filter: `family_id=eq.${fid()}` }, () => { if (location.hash.startsWith('#/calendar') && !document.querySelector('.sheet')) route(); })
     .subscribe();
@@ -533,7 +544,7 @@ async function recipeView(id) {
       ingr.length > 0 && h('button', { class: 'btn ghost', onclick: () => toShopping(ingr) }, '🛒 Į pirkinių sąrašą')),
     h('div', { class: 'card' }, h('h3', {}, 'Gaminimas'), h('pre', { class: 'txt' }, r.steps || '—')),
     h('div', { class: 'two' }, h('button', { class: 'btn', onclick: () => mealForm(null, ymd(new Date()), r.id) }, '📅 Į planą'), h('button', { class: 'btn sec', onclick: () => recipeForm(r) }, 'Redaguoti'))
-  ], { back: true, activeTab: 'more' });
+  ], { back: true });
 }
 async function shoppingList() {
   let [l] = await q(sb.from('lists').select('*').eq('family_id', fid()).eq('kind', 'shopping').order('created_at').limit(1));
@@ -678,9 +689,6 @@ function categoryForm(c) {
 }
 
 /* ---------- Daugiau ir nustatymai ---------- */
-function moreView() {
-  layout('Daugiau', h('div', { class: 'tiles' }, MORE.map(([id, i, l]) => h('a', { class: 'tile', href: '#/' + id }, h('span', { class: 'i' }, i), l))));
-}
 async function settingsView() {
   const [fam] = await q(sb.from('families').select('*').eq('id', fid()));
   const name = inp({ value: S.me?.display_name || '' });
@@ -702,7 +710,7 @@ async function settingsView() {
 }
 
 /* ---------- Maršrutai ---------- */
-const ROUTES = { home: homeView, calendar: calendarView, lists: listsView, list: listView, chat: chatView, more: moreView, photos: photosView, places: placesView, contacts: contactsView, docs: docsView, recipes: recipesView, recipe: recipeView, meals: mealsView, budget: budgetView, settings: settingsView };
+const ROUTES = { home: homeView, calendar: calendarView, lists: listsView, list: listView, chat: chatView, photos: photosView, places: placesView, contacts: contactsView, docs: docsView, recipes: recipesView, recipe: recipeView, meals: mealsView, budget: budgetView, settings: settingsView };
 async function route() {
   if (!S.family) return;
   const [name, arg] = (location.hash.slice(2) || 'home').split('/');

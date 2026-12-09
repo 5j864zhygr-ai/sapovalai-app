@@ -77,7 +77,9 @@ main{padding:4px 16px calc(96px + var(--safe-b))}
 .msg.me{align-self:flex-end;background:var(--pri);color:#fff}
 .msg .who{font-size:12px;font-weight:600;margin-bottom:2px}
 .msg img{max-width:100%;border-radius:12px;display:block;margin-top:4px}
-.msg .when{font-size:11px;opacity:.65;margin-top:2px;text-align:right}
+.msg .when{font-size:11px;opacity:.65;margin-top:2px;text-align:right;display:flex;justify-content:flex-end;gap:10px;align-items:center}
+.msg .del{border:0;background:none;color:inherit;font-size:11px;text-decoration:underline;padding:0;opacity:.9}
+.msg a{color:inherit;text-decoration:underline;word-break:break-all}
 .composer{position:fixed;left:0;right:0;bottom:calc(58px + var(--safe-b));z-index:8;display:flex;gap:8px;padding:8px 12px;background:var(--bg);border-top:1px solid var(--line)}
 .composer .inp{flex:1;border-radius:20px}
 .icon-btn{border:0;background:var(--pri-soft);color:var(--pri);border-radius:50%;width:42px;height:42px;font-size:20px;flex:none}
@@ -90,6 +92,7 @@ main{padding:4px 16px calc(96px + var(--safe-b))}
 .viewer .bar button{background:none;border:0;color:#fff;font-size:17px}
 /* Daugiau */
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tile .i{line-height:1}
 .tile{background:var(--card);border-radius:var(--r);padding:16px 8px;text-align:center;text-decoration:none;color:var(--ink);font-size:13px}
 .tile .i{font-size:30px;display:block;margin-bottom:6px}
 /* Biudžetas */
