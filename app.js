@@ -812,7 +812,7 @@ function newRecipeMenu() {
 const AI_ERR = {
   no_ai_key: 'Automatinis atpažinimas dar neįjungtas (reikia DI rakto). Užpildykite likusią dalį ranka.',
   not_recipe: 'Čia recepto neatpažinta.', fetch_failed: 'Nepavyko atidaryti svetainės.', bad_url: 'Neteisinga nuoroda.',
-  ai_failed: 'DI atpažinimas nepavyko, bandykite dar kartą.', ai_parse: 'Nepavyko sudėlioti recepto.', no_image: 'Nepavyko perskaityti nuotraukos.'
+  ai_failed: 'DI atpažinimas nepavyko, bandykite dar kartą.', ai_busy: 'Google DI šiuo metu perkrautas. Palaukite minutę ir spauskite „Bandyti dar kartą“.', ai_key_bad: 'DI raktas neteisingas – patikrinkite GEMINI_API_KEY Supabase nustatymuose.', ai_parse: 'Nepavyko sudėlioti recepto.', no_image: 'Nepavyko perskaityti nuotraukos.'
 };
 function busy(text) {
   const el = h('div', { class: 'busy' }, h('div', { class: 'spin' }), text);
@@ -847,17 +847,20 @@ function importFromUrl() {
     }
   });
 }
+async function recognizeImage(path) {
+  const done = busy('Atpažįstamas receptas iš nuotraukos…');
+  let d = {};
+  try { d = await callRecipe({ mode: 'image', path }); } catch (x) { d = { error: 'ai_failed' }; console.error(x); } finally { done(); }
+  const draft = draftFrom({ ...d, photo_path: path });
+  if (d.error) { draft._error = AI_ERR[d.error] || 'Nepavyko atpažinti'; draft._retry = () => recognizeImage(path); }
+  recipeForm(null, draft);
+}
 async function importFromImage() {
   const [f] = await pickFiles(); if (!f) return;
-  const done = busy('Atpažįstamas receptas iš nuotraukos…');
-  let path, d = {};
-  try {
-    path = await upload('recipes', f);
-    d = await callRecipe({ mode: 'image', path });
-  } catch (x) { err(x); } finally { done(); }
-  if (!path) return;
-  if (d.error) toast(AI_ERR[d.error] || 'Nepavyko atpažinti');
-  recipeForm(null, draftFrom({ ...d, photo_path: path }));
+  const done = busy('Įkeliama nuotrauka…');
+  let path;
+  try { path = await upload('recipes', f); } catch (x) { err(x); } finally { done(); }
+  if (path) recognizeImage(path);
 }
 async function recipeView(id) {
   const [r] = await q(sb.from('recipes').select('*').eq('id', id));
@@ -928,7 +931,10 @@ function recipeForm(r, draft) {
     prev.replaceChildren(...(src2 ? [h('img', { src: src2, referrerpolicy: 'no-referrer' })] : []));
   };
   drawPrev();
-  sheet(r ? 'Redaguoti receptą' : (draft ? 'Patikrinkite receptą' : 'Naujas receptas'), [prev,
+  let closeForm;
+  const banner = draft?._error && h('div', { class: 'ai-err' }, h('div', {}, '⚠️ ' + draft._error),
+    draft._retry && h('button', { class: 'btn', type: 'button', onclick: () => { closeForm && closeForm(); draft._retry(); } }, '🔄 Bandyti dar kartą'));
+  closeForm = sheet(r ? 'Redaguoti receptą' : (draft ? 'Patikrinkite receptą' : 'Naujas receptas'), [banner, prev,
     h('button', { class: 'btn sec', type: 'button', style: 'margin-bottom:12px', onclick: async () => { const [f] = await pickFiles(); if (f) { photo = f; drawPrev(); } } }, '📷 ' + (prev.childElementCount ? 'Keisti nuotrauką' : 'Pridėti nuotrauką')),
     field('Pavadinimas', title), h('div', { class: 'two' }, field('Valgis', meal), field('Grupė', cat)),
     h('div', { class: 'two' }, field('Laikas, min.', minutes), field('Porcijos', servings)), field('Ingredientai', ingr), field('Gaminimas', steps), field('Žymos', tags), field('Šaltinis', src)], {

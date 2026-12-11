@@ -173,3 +173,5 @@ pre.txt{white-space:pre-wrap;font:inherit;margin:0}
 .remember input{width:24px;height:24px;flex:none;margin:1px 0 0;accent-color:var(--pri)}
 .remember span{font-weight:600}
 .remember small{display:block;font-weight:400;color:var(--muted);font-size:13px;margin-top:2px}
+
+.ai-err{background:#fff4e5;color:#6b3d00;border-radius:12px;padding:12px;margin:0 0 12px;display:flex;flex-direction:column;gap:10px;font-size:14px}
