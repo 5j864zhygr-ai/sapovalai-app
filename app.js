@@ -140,12 +140,19 @@ function layout(title, content, { back, fab, activeTab } = {}) {
 
 /* ---------- Prisijungimas ---------- */
 function authView(mode = 'login') {
-  const email = inp({ type: 'email', autocomplete: 'email', placeholder: 'vardas@pastas.lt' });
-  const pass = inp({ type: 'password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', placeholder: 'mažiausiai 6 simboliai' });
+  const remembered = store.get('remember') !== '0';
+  const email = inp({ type: 'email', name: 'email', id: 'login-email', autocomplete: 'username email', autocapitalize: 'off', placeholder: 'vardas@pastas.lt', value: remembered ? (store.get('rememberEmail') || '') : '' });
+  const pass = inp({ type: 'password', name: 'password', id: 'login-password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', placeholder: 'mažiausiai 6 simboliai' });
+  const remember = inp({ type: 'checkbox', checked: remembered });
+  const saveRemember = () => {
+    if (remember.checked) { store.set('remember', '1'); store.set('rememberEmail', email.value.trim()); }
+    else { store.set('remember', '0'); store.set('rememberEmail', ''); try { sessionStorage.setItem('tempSession', '1'); } catch { } }
+  };
   const go = async e => {
     e.preventDefault();
     try {
       if (mode === 'login') {
+        saveRemember();
         await q(sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value }));
       } else {
         const data = await q(sb.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: location.origin + location.pathname } }));
@@ -156,8 +163,9 @@ function authView(mode = 'login') {
   $app.replaceChildren(h('div', { class: 'auth' },
     h('img', { class: 'logo', src: 'icons/icon-192.png', alt: '' }),
     h('h1', {}, CFG.APP_NAME), h('p', { class: 'muted' }, 'Šeimos kalendorius, sąrašai, pokalbiai ir daugiau'),
-    h('form', { class: 'card', onsubmit: go },
+    h('form', { class: 'card', onsubmit: go, method: 'post', action: '#', autocomplete: 'on' },
       field('El. paštas', email), field('Slaptažodis', pass),
+      mode === 'login' && h('label', { class: 'remember' }, remember, h('span', {}, 'Prisiminti mane', h('small', {}, 'Liksite prisijungę šiame telefone, el. paštas bus įsimintas'))),
       h('button', { class: 'btn block', type: 'submit' }, mode === 'login' ? 'Prisijungti' : 'Susikurti paskyrą')),
     mode === 'login' && h('p', {}, h('button', { class: 'btn ghost', onclick: () => forgotView(email.value.trim()) }, 'Pamiršote slaptažodį?')),
     h('p', {}, h('button', { class: 'btn ghost', onclick: () => authView(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? 'Neturite paskyros? Registruokitės' : 'Jau turite paskyrą? Prisijunkite'))
@@ -1114,6 +1122,8 @@ async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   S.user = session?.user || null;
   if (!S.user) { S.family = null; return authView(); }
+  let temp = false; try { temp = !!sessionStorage.getItem('tempSession'); } catch { }
+  if (store.get('remember') === '0' && !temp) { await sb.auth.signOut(); return; }
   if (S.recovery) return newPasswordView();
   const mem = await q(sb.from('family_members').select('family_id, families(*)').eq('user_id', S.user.id).limit(1));
   if (!mem.length) { S.family = null; return onboardingView(); }
