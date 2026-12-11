@@ -52,7 +52,7 @@ const member = id => S.members.find(m => m.user_id === id);
 const initials = n => (n || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
 const avatar = m => h('div', { class: 'av', style: `background:${m?.color || '#999'}` }, initials(m?.display_name));
 const fid = () => S.family.id;
-const uuid = () => crypto.randomUUID();
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 
 /* Lapas (apatinė forma) */
 function sheet(title, body, { onSave, saveText = 'Išsaugoti', onDelete } = {}) {
@@ -159,8 +159,46 @@ function authView(mode = 'login') {
     h('form', { class: 'card', onsubmit: go },
       field('El. paštas', email), field('Slaptažodis', pass),
       h('button', { class: 'btn block', type: 'submit' }, mode === 'login' ? 'Prisijungti' : 'Susikurti paskyrą')),
+    mode === 'login' && h('p', {}, h('button', { class: 'btn ghost', onclick: () => forgotView(email.value.trim()) }, 'Pamiršote slaptažodį?')),
     h('p', {}, h('button', { class: 'btn ghost', onclick: () => authView(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? 'Neturite paskyros? Registruokitės' : 'Jau turite paskyrą? Prisijunkite'))
   ));
+}
+function forgotView(prefill = '') {
+  const email = inp({ type: 'email', autocomplete: 'email', placeholder: 'vardas@pastas.lt', value: prefill });
+  const go = async e => {
+    e.preventDefault();
+    const v = email.value.trim(); if (!v) return toast('Įrašykite el. paštą');
+    try {
+      await q(sb.auth.resetPasswordForEmail(v, { redirectTo: location.origin + location.pathname }));
+      $app.replaceChildren(h('div', { class: 'auth' }, h('img', { class: 'logo', src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Patikrinkite el. paštą'),
+        h('p', { class: 'muted' }, `Išsiuntėme laišką adresu ${v}. Paspauskite jame esančią nuorodą – atsidarys programėlė, kurioje įvesite naują slaptažodį.`),
+        h('p', { class: 'small muted' }, 'Laiško nematote? Patikrinkite „Šlamšto“ (Spam) aplanką.'),
+        h('button', { class: 'btn sec block', onclick: () => authView('login') }, 'Grįžti į prisijungimą')));
+    } catch (x) { err(x); }
+  };
+  $app.replaceChildren(h('div', { class: 'auth' },
+    h('img', { class: 'logo', src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Slaptažodžio priminimas'),
+    h('p', { class: 'muted' }, 'Įrašykite el. paštą – atsiųsime nuorodą naujam slaptažodžiui nustatyti.'),
+    h('form', { class: 'card', onsubmit: go }, field('El. paštas', email), h('button', { class: 'btn block', type: 'submit' }, 'Siųsti')),
+    h('p', {}, h('button', { class: 'btn ghost', onclick: () => authView('login') }, '‹ Atgal į prisijungimą'))));
+}
+function newPasswordForm(onDone) {
+  const p1 = inp({ type: 'password', autocomplete: 'new-password', placeholder: 'mažiausiai 6 simboliai' });
+  const p2 = inp({ type: 'password', autocomplete: 'new-password', placeholder: 'pakartokite' });
+  const save = async e => {
+    e?.preventDefault();
+    if (p1.value.length < 6) { toast('Slaptažodis per trumpas (min. 6 simboliai)'); return false; }
+    if (p1.value !== p2.value) { toast('Slaptažodžiai nesutampa'); return false; }
+    await q(sb.auth.updateUser({ password: p1.value }));
+    toast('✓ Slaptažodis pakeistas'); onDone && onDone();
+  };
+  return { fields: [field('Naujas slaptažodis', p1), field('Pakartokite', p2)], save };
+}
+function newPasswordView() {
+  const f = newPasswordForm(() => { S.recovery = false; history.replaceState(null, '', location.pathname); boot(); });
+  $app.replaceChildren(h('div', { class: 'auth' },
+    h('img', { class: 'logo', src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Naujas slaptažodis'),
+    h('form', { class: 'card', onsubmit: e => f.save(e).catch(err) }, f.fields, h('button', { class: 'btn block', type: 'submit' }, 'Išsaugoti'))));
 }
 
 function onboardingView() {
@@ -430,18 +468,28 @@ function listForm(l) {
     onDelete: l && (async () => { await q(sb.from('lists').delete().eq('id', l.id)); location.hash = '#/lists'; })
   });
 }
+/* Pakeitimai kaupiami ir kitiems pranešama tik uždarius sąrašą */
+function flushListSession() {
+  const ls = S.listSess; S.listSess = null;
+  if (!ls || (!ls.added.length && !ls.checked.length)) return;
+  sb.rpc('notify_list_update', { p_list: ls.id, p_added: ls.added, p_checked: ls.checked }).then(() => { }, () => { });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushListSession(); });
+window.addEventListener('pagehide', flushListSession);
 async function listView(id) {
+  if (S.listSess?.id !== id) { flushListSession(); S.listSess = { id, added: [], checked: [] }; }
+  const sess = S.listSess;
   const [[l], items] = await Promise.all([
     q(sb.from('lists').select('*').eq('id', id)),
     q(sb.from('list_items').select('*').eq('list_id', id).order('done').order('created_at'))
   ]);
   if (!l) { location.hash = '#/lists'; return; }
   const add = inp({ class: 'inp', placeholder: 'Pridėti į sąrašą' });
-  const doAdd = async () => { const t = add.value.trim(); if (!t) return; add.value = ''; await q(sb.from('list_items').insert({ family_id: fid(), list_id: id, text: t })); listView(id).then(() => document.querySelector('.add-row .inp')?.focus()); };
+  const doAdd = async () => { const t = add.value.trim(); if (!t) return; add.value = ''; await q(sb.from('list_items').insert({ family_id: fid(), list_id: id, text: t })); sess.added.push(t); listView(id).then(() => document.querySelector('.add-row .inp')?.focus()); };
   add.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
   const open = items.filter(i => !i.done), done = items.filter(i => i.done);
   const row = i => h('div', { class: 'row' + (i.done ? ' done' : '') },
-    h('button', { class: 'check' + (i.done ? ' on' : ''), onclick: async () => { await q(sb.from('list_items').update({ done: !i.done }).eq('id', i.id)); listView(id); } }, i.done ? '✓' : ''),
+    h('button', { class: 'check' + (i.done ? ' on' : ''), onclick: async () => { await q(sb.from('list_items').update({ done: !i.done }).eq('id', i.id)); if (!i.done) sess.checked.push(i.text); else sess.checked = sess.checked.filter(x => x !== i.text); listView(id); } }, i.done ? '✓' : ''),
     h('div', { class: 'grow', onclick: () => itemForm(i) }, h('div', { class: 't' }, i.text)));
   layout(l.name, [
     h('div', { class: 'add-row' }, add, h('button', { class: 'btn', onclick: doAdd }, 'Pridėti')),
@@ -613,34 +661,102 @@ function contactForm(c) {
 }
 
 /* ---------- Dokumentai ---------- */
-let docFolder = 'Visi';
-async function docsView() {
-  const docs = await q(sb.from('documents').select('*').eq('family_id', fid()).order('created_at', { ascending: false }));
-  const folders = ['Visi', ...new Set(docs.map(d => d.folder || 'Bendri'))];
-  const shown = docFolder === 'Visi' ? docs : docs.filter(d => (d.folder || 'Bendri') === docFolder);
-  const icon = m => m?.includes('pdf') ? '📕' : m?.startsWith('image') ? '🖼️' : m?.includes('sheet') || m?.includes('excel') ? '📊' : m?.includes('word') ? '📘' : '📄';
-  const open = async d => { const w = window.open('', '_blank'); try { const { data } = await sb.storage.from('family').createSignedUrl(d.path, 600); if (w) w.location = data.signedUrl; else location.href = data.signedUrl; } catch (x) { w?.close(); err(x); } };
-  layout('Dokumentai', [
-    h('div', { class: 'chips' }, folders.map(f => h('button', { class: 'chip' + (f === docFolder ? ' on' : ''), onclick: () => { docFolder = f; docsView(); } }, f))),
-    shown.length ? h('div', { class: 'card' }, shown.map(d => h('div', { class: 'row' }, h('span', { style: 'font-size:24px' }, icon(d.mime)),
-      h('div', { class: 'grow', onclick: () => open(d) }, h('div', { class: 't' }, d.title), h('div', { class: 's' }, `${d.folder || 'Bendri'} · ${new Date(d.created_at).toLocaleDateString('lt-LT')}${d.size ? ' · ' + Math.round(d.size / 1024) + ' KB' : ''}`)),
-      h('button', { class: 'btn bad', onclick: async () => { if (!confirm('Ištrinti dokumentą?')) return; try { await q(sb.from('documents').delete().eq('id', d.id)); await sb.storage.from('family').remove([d.path]); docsView(); } catch (x) { err(x); } } }, '✕'))))
-      : h('div', { class: 'empty' }, 'Čia laikykite pasus, draudimus, garantijas, sutartis ir kt.')
-  ], { back: true, fab: () => docForm() });
+const docIcon = m => m?.includes('pdf') ? '📕' : m?.startsWith('image') ? '🖼️' : m?.includes('sheet') || m?.includes('excel') ? '📊' : m?.includes('word') ? '📘' : '📄';
+async function openDoc(d) { const w = window.open('', '_blank'); try { const { data } = await sb.storage.from('family').createSignedUrl(d.path, 600); if (w) w.location = data.signedUrl; else location.href = data.signedUrl; } catch (x) { w?.close(); err(x); } }
+async function docFolders() {
+  const [fs, docs] = await Promise.all([
+    q(sb.from('document_folders').select('*').eq('family_id', fid()).order('name')),
+    q(sb.from('documents').select('*').eq('family_id', fid()).order('created_at', { ascending: false }))
+  ]);
+  const names = [...new Set([...fs.map(f => f.name), ...docs.map(d => d.folder || 'Bendri')])].sort((x, y) => x.localeCompare(y, 'lt'));
+  return { fs, docs, names };
 }
-function docForm() {
+async function docsView(folderArg) {
+  const folder = folderArg ? decodeURIComponent(folderArg) : null;
+  const { fs, docs, names } = await docFolders();
+  if (!folder) {
+    layout('Dokumentai', names.length ? h('div', { class: 'card' }, names.map(n => {
+      const cnt = docs.filter(d => (d.folder || 'Bendri') === n).length;
+      return h('a', { class: 'row', href: '#/docs/' + encodeURIComponent(n), style: 'text-decoration:none;color:inherit' }, h('span', { style: 'font-size:28px' }, '📁'),
+        h('div', { class: 'grow' }, h('div', { class: 't' }, n), h('div', { class: 's' }, cnt ? `${cnt} failai` : 'tuščias')), h('span', { class: 'muted' }, '›'));
+    })) : h('div', { class: 'empty' }, 'Sukurkite aplanką (pvz. „Draudimai“, „Garantijos“, „Vaikų dokumentai“) ir įkelkite failus. Spauskite +'),
+    { back: true, fab: () => docMenu(null, names) });
+    return;
+  }
+  const shown = docs.filter(d => (d.folder || 'Bendri') === folder);
+  const fRow = fs.find(f => f.name === folder);
+  layout('📁 ' + folder, [
+    shown.length ? h('div', { class: 'card' }, shown.map(d => h('div', { class: 'row' }, h('span', { style: 'font-size:24px' }, docIcon(d.mime)),
+      h('div', { class: 'grow', onclick: () => openDoc(d) }, h('div', { class: 't' }, d.title), h('div', { class: 's' }, `${new Date(d.created_at).toLocaleDateString('lt-LT')}${d.size ? ' · ' + Math.round(d.size / 1024) + ' KB' : ''}`)),
+      h('button', { class: 'btn ghost', onclick: () => docEdit(d, names) }, '⋯'))))
+      : h('div', { class: 'empty' }, 'Aplankas tuščias. Spauskite +, kad įkeltumėte failą.'),
+    h('button', { class: 'btn ghost', onclick: () => folderEdit(folder, fRow, shown) }, 'Aplanko nustatymai')
+  ], { back: true, fab: () => docMenu(folder, names) });
+}
+function docMenu(folder, names) {
+  const close = sheet(folder ? `Pridėti į „${folder}“` : 'Pridėti', [
+    h('button', { class: 'btn block big-opt', onclick: () => { close(); docForm(folder, names); } }, '📄 Įkelti failą', h('small', {}, 'PDF, nuotrauka, Word, Excel ar kt. Galima nufotografuoti')),
+    h('button', { class: 'btn sec block big-opt', onclick: () => { close(); folderForm(); } }, '📁 Pridėti aplanką', h('small', {}, 'pvz. Draudimai, Garantijos, Sveikata'))
+  ]);
+}
+function folderForm() {
+  const name = inp({ placeholder: 'Aplanko pavadinimas' });
+  sheet('Naujas aplankas', [field('Pavadinimas', name)], {
+    saveText: 'Sukurti',
+    onSave: async () => {
+      const n = name.value.trim(); if (!n) { toast('Įrašykite pavadinimą'); return false; }
+      try { await q(sb.from('document_folders').insert({ family_id: fid(), name: n })); } catch (x) { if (!/duplicate|unique/i.test(x.message)) throw x; }
+      location.hash = '#/docs/' + encodeURIComponent(n);
+    }
+  });
+}
+function folderEdit(folder, fRow, files) {
+  const name = inp({ value: folder });
+  sheet('Aplankas', [field('Pavadinimas', name), files.length > 0 && h('p', { class: 'small muted' }, `Ištrinant aplanką bus ištrinti ir ${files.length} jame esantys failai.`)], {
+    onSave: async () => {
+      const n = name.value.trim(); if (!n || n === folder) return;
+      if (fRow) await q(sb.from('document_folders').update({ name: n }).eq('id', fRow.id)); else await q(sb.from('document_folders').insert({ family_id: fid(), name: n }));
+      if (files.length) await q(sb.from('documents').update({ folder: n }).eq('family_id', fid()).eq('folder', folder));
+      location.hash = '#/docs/' + encodeURIComponent(n);
+    },
+    onDelete: async () => {
+      if (files.length) { await q(sb.from('documents').delete().eq('family_id', fid()).eq('folder', folder)); await sb.storage.from('family').remove(files.map(f => f.path)); }
+      if (fRow) await q(sb.from('document_folders').delete().eq('id', fRow.id));
+      location.hash = '#/docs';
+    }
+  });
+}
+function folderSelect(current, names) {
+  const all = [...new Set([...(names || []), current || 'Bendri'])];
+  return h('select', {}, all.map(n => h('option', { selected: n === (current || 'Bendri') }, n)));
+}
+function docForm(folder, names) {
   const title = inp({ placeholder: 'pvz. Automobilio draudimas' });
-  const folder = inp({ value: docFolder === 'Visi' ? 'Bendri' : docFolder, list: 'doc-folders' });
-  let file = null; const lbl = h('span', { class: 'muted small' }, 'Failas nepasirinktas');
-  sheet('Naujas dokumentas', [field('Pavadinimas', title), field('Aplankas', folder),
-    h('button', { class: 'btn sec block', type: 'button', onclick: async () => { const [f] = await pickFiles({ accept: '*/*' }); if (f) { file = f; lbl.textContent = f.name; if (!title.value) title.value = f.name.replace(/\.[^.]+$/, ''); } } }, 'Pasirinkti failą / nufotografuoti'), h('p', {}, lbl)], {
+  const sel = folderSelect(folder, names);
+  let files = []; const lbl = h('div', { class: 'muted small' }, 'Failas nepasirinktas');
+  sheet('Įkelti failą', [
+    h('button', { class: 'btn sec block', type: 'button', style: 'margin-bottom:6px', onclick: async () => { const f = await pickFiles({ accept: '*/*', multiple: true }); if (f.length) { files = f; lbl.textContent = f.map(x => x.name).join(', '); if (!title.value && f.length === 1) title.value = f[0].name.replace(/\.[^.]+$/, ''); } } }, '📎 Pasirinkti failą / nufotografuoti'), lbl,
+    h('div', { style: 'height:10px' }), field('Pavadinimas', title), field('Aplankas', sel)], {
     saveText: 'Įkelti',
     onSave: async () => {
-      if (!file) { toast('Pasirinkite failą'); return false; }
-      const p = await upload('docs', file, false);
-      await q(sb.from('documents').insert({ family_id: fid(), title: title.value.trim() || file.name, folder: folder.value.trim() || 'Bendri', path: p, mime: file.type, size: file.size }));
-      route();
+      if (!files.length) { toast('Pasirinkite failą'); return false; }
+      const done = busy(`Įkeliama ${files.length}…`);
+      try {
+        for (const file of files) {
+          const p = await upload('docs', file, false);
+          await q(sb.from('documents').insert({ family_id: fid(), title: (files.length === 1 && title.value.trim()) || file.name.replace(/\.[^.]+$/, ''), folder: sel.value, path: p, mime: file.type, size: file.size }));
+        }
+      } finally { done(); }
+      const target = '#/docs/' + encodeURIComponent(sel.value);
+      if (location.hash === target) route(); else location.hash = target;
     }
+  });
+}
+function docEdit(d, names) {
+  const title = inp({ value: d.title }); const sel = folderSelect(d.folder, names);
+  sheet('Dokumentas', [field('Pavadinimas', title), field('Perkelti į aplanką', sel), h('button', { class: 'btn sec block', type: 'button', onclick: () => openDoc(d) }, 'Atidaryti')], {
+    onSave: async () => { await q(sb.from('documents').update({ title: title.value.trim() || d.title, folder: sel.value }).eq('id', d.id)); route(); },
+    onDelete: async () => { await q(sb.from('documents').delete().eq('id', d.id)); await sb.storage.from('family').remove([d.path]); route(); }
   });
 }
 
@@ -753,6 +869,7 @@ async function toShopping(lines) {
   try {
     const l = await shoppingList();
     await q(sb.from('list_items').insert(lines.map(t => ({ family_id: fid(), list_id: l.id, text: t }))));
+    sb.rpc('notify_list_update', { p_list: l.id, p_added: lines, p_checked: [] }).then(() => { }, () => { });
     toast(`Pridėta į „${l.name}“: ${lines.length}`);
   } catch (x) { err(x); }
 }
@@ -773,6 +890,7 @@ async function ingredientsToList(ingr, title) {
         const [l] = await q(sb.from('lists').insert({ family_id: fid(), name: n.trim(), kind: 'shopping' }).select()); lid = l.id; lname = l.name;
       }
       await q(sb.from('list_items').insert(lines.map(t => ({ family_id: fid(), list_id: lid, text: t }))));
+      sb.rpc('notify_list_update', { p_list: lid, p_added: lines, p_checked: [] }).then(() => { }, () => { });
       toast(`✓ ${lines.length} ingred. į „${lname}“`);
     }
   });
@@ -940,7 +1058,8 @@ async function settingsView() {
       h('button', { class: 'btn sec block', onclick: async () => { try { await q(sb.from('family_members').update({ display_name: name.value.trim() || S.me.display_name }).eq('family_id', fid()).eq('user_id', S.user.id)); await q(sb.from('families').update({ name: famName.value.trim() || fam.name }).eq('id', fid())); await loadMembers(); toast('Išsaugota'); } catch (x) { err(x); } } }, 'Išsaugoti')),
     await pushCard(),
     isIOS && !standalone && h('div', { class: 'card' }, h('h3', {}, 'Įsidiekite į iPhone'), h('p', { class: 'small' }, 'Safari apačioje paspauskite „Bendrinti“ (kvadratas su rodykle) → „Pridėti prie pradžios ekrano“ (Add to Home Screen).')),
-    h('div', { class: 'card' }, h('div', { class: 'small muted' }, S.user.email), h('button', { class: 'btn bad', onclick: () => sb.auth.signOut() }, 'Atsijungti'))
+    h('div', { class: 'card' }, h('div', { class: 'small muted' }, S.user.email),
+      h('div', { class: 'two', style: 'margin-top:8px' }, h('button', { class: 'btn sec', onclick: () => { const f = newPasswordForm(); sheet('Keisti slaptažodį', f.fields, { onSave: f.save }); } }, 'Keisti slaptažodį'), h('button', { class: 'btn bad', onclick: () => sb.auth.signOut() }, 'Atsijungti')))
   ], { back: true });
 }
 
@@ -985,6 +1104,7 @@ const ROUTES = { home: homeView, calendar: calendarView, lists: listsView, list:
 async function route() {
   if (!S.family) return;
   const [name, arg] = (location.hash.slice(2) || 'home').split('/');
+  if (S.listSess && !(name === 'list' && arg === S.listSess.id)) flushListSession();
   if (leafletMap) { leafletMap.remove(); leafletMap = null; }
   try { await (ROUTES[name] || homeView)(arg); } catch (x) { err(x); }
 }
@@ -994,6 +1114,7 @@ async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   S.user = session?.user || null;
   if (!S.user) { S.family = null; return authView(); }
+  if (S.recovery) return newPasswordView();
   const mem = await q(sb.from('family_members').select('family_id, families(*)').eq('user_id', S.user.id).limit(1));
   if (!mem.length) { S.family = null; return onboardingView(); }
   S.family = mem[0].families;
@@ -1002,7 +1123,9 @@ async function boot() {
   route();
 }
 let lastUid;
+S.recovery = /type=recovery/.test(location.hash);
 sb.auth.onAuthStateChange((ev, session) => {
   const uid = session?.user?.id || null;
+  if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; lastUid = uid; S.user = session?.user; return newPasswordView(); }
   if (uid !== lastUid) { lastUid = uid; boot().catch(err); }
 });
