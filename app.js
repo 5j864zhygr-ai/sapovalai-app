@@ -117,9 +117,17 @@ async function signed(paths) {
   return p => urlCache.get(p);
 }
 function pickFiles({ accept = 'image/*', multiple = false } = {}) {
+  // iPhone Safari: laukas turi būti puslapyje, kitaip pasirinktas failas neperduodamas
   return new Promise(res => {
-    const i = h('input', { type: 'file', accept, multiple });
-    i.onchange = () => res([...i.files]); i.click();
+    document.querySelectorAll('input.picker').forEach(x => x.remove());
+    const i = h('input', { type: 'file', accept, multiple, class: 'picker', style: 'position:fixed;left:-1000px;top:0;width:1px;height:1px;opacity:0' });
+    let done = false;
+    const finish = () => { if (done) return; done = true; const f = [...(i.files || [])]; setTimeout(() => i.remove(), 1000); res(f); };
+    i.addEventListener('change', finish);
+    i.addEventListener('input', finish);
+    i.addEventListener('cancel', () => { done = true; i.remove(); res([]); });
+    document.body.append(i);
+    i.click();
   });
 }
 
