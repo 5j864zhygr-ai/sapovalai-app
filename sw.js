@@ -1,5 +1,5 @@
 // Šapovalai service worker – laiko programėlės apvalkalą, kad ji greitai atsidarytų
-const CACHE = 'sapovalai-v6';
+const CACHE = 'sapovalai-v7';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
@@ -15,7 +15,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Supabase ir CDN – visada iš tinklo
   // Tinklas pirmiausia, jei nepavyksta – iš talpyklos
   e.respondWith(
-    fetch(e.request).then(r => {
+    fetch(e.request, { cache: 'no-cache' }).then(r => {
       const copy = r.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return r;
