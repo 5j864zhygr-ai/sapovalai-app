@@ -225,32 +225,31 @@ async function loadMembers() {
 }
 
 /* ---------- Pradžia ---------- */
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } } };
 async function homeView() {
   const today = new Date(); const start = new Date(today); start.setHours(0, 0, 0, 0);
-  const [evs, meals, msgs, budget] = await Promise.all([
-    q(sb.from('events').select('*').eq('family_id', fid()).gte('starts_at', start.toISOString()).lt('starts_at', addDays(start, 3).toISOString()).order('starts_at')),
-    q(sb.from('meals').select('*, recipes(title)').eq('family_id', fid()).eq('date', ymd(today))),
-    q(sb.from('messages').select('*').eq('family_id', fid()).order('created_at', { ascending: false }).limit(3)),
+  const seen = store.get('chatSeen:' + fid()) || '1970-01-01T00:00:00Z';
+  const [evs, meals, unread, budget] = await Promise.all([
+    q(sb.from('events').select('id').eq('family_id', fid()).gte('starts_at', start.toISOString()).lt('starts_at', addDays(start, 3).toISOString()).limit(9)),
+    q(sb.from('meals').select('id').eq('family_id', fid()).eq('date', ymd(today))),
+    q(sb.from('messages').select('id').eq('family_id', fid()).neq('user_id', S.user.id).gt('created_at', seen).limit(20)),
     q(sb.from('budget_entries').select('amount,kind').eq('family_id', fid()).gte('date', ymd(new Date(today.getFullYear(), today.getMonth(), 1))))
   ]);
   const exp = budget.filter(b => b.kind === 'expense').reduce((a, b) => a + +b.amount, 0);
   const inc = budget.filter(b => b.kind === 'income').reduce((a, b) => a + +b.amount, 0);
   const pst = await pushState().catch(() => 'unsupported');
+  const link = (href, icon, label, dot, right) => h('a', { class: 'hlink', href },
+    h('span', { class: 'hl-i' }, icon), h('span', { class: 'hl-t' }, label), dot && h('span', { class: 'rdot', 'aria-label': 'yra naujienų' }),
+    h('span', { class: 'grow' }), right, h('span', { class: 'hl-c' }, '›'));
   layout(`Labas, ${S.me?.display_name || ''}`, [
     pst === 'off' && isStandalone() && h('div', { class: 'card', style: 'display:flex;gap:10px;align-items:center' }, h('span', { style: 'font-size:26px' }, '🔔'), h('div', { class: 'grow small' }, 'Įjunkite pranešimus, kad matytumėte šeimos pakeitimus'), h('button', { class: 'btn', onclick: async () => { try { await enablePush(); homeView(); } catch (x) { err(x); } } }, 'Įjungti')),
-    h('p', { class: 'muted', style: 'margin:0 0 12px' }, dayLabel(today)),
-    h('div', { class: 'tiles', style: 'margin-bottom:14px' }, MODULES.map(([id, i, l]) => h('a', { class: 'tile', href: '#/' + id }, h('span', { class: 'i' }, i), l))),
-    h('div', { class: 'card' }, h('h3', {}, 'Artimiausi įvykiai'),
-      evs.length ? evs.map(eventRow) : h('div', { class: 'muted small' }, 'Per 3 dienas įvykių nėra'),
-      h('a', { href: '#/calendar', class: 'btn ghost' }, 'Visas kalendorius →')),
-    h('div', { class: 'card' }, h('h3', {}, 'Šiandien valgome'),
-      meals.length ? meals.map(m => h('div', { class: 'slot' }, h('span', { class: 'lb' }, m.slot), m.recipes?.title || m.title)) : h('div', { class: 'muted small' }, 'Neplanuota'),
-      h('a', { href: '#/meals', class: 'btn ghost' }, 'Patiekalų planas →')),
-    h('div', { class: 'card' }, h('h3', {}, 'Naujausios žinutės'),
-      msgs.length ? msgs.map(m => h('div', { class: 'row' }, avatar(member(m.user_id)), h('div', { class: 'grow' }, h('div', { class: 't' }, m.body || '📷 Nuotrauka'), h('div', { class: 's' }, member(m.user_id)?.display_name, ' · ', ago(m.created_at))))) : h('div', { class: 'muted small' }, 'Žinučių dar nėra'),
-      h('a', { href: '#/chat', class: 'btn ghost' }, 'Į pokalbį →')),
-    h('div', { class: 'card' }, h('h3', {}, 'Mėnesio biudžetas'),
-      h('div', { class: 'sum', style: 'margin:0' }, h('div', {}, h('span', { class: 'small muted' }, 'Pajamos'), h('b', { class: 'pos' }, money(inc))), h('div', {}, h('span', { class: 'small muted' }, 'Išlaidos'), h('b', { class: 'neg' }, money(exp))), h('div', {}, h('span', { class: 'small muted' }, 'Likutis'), h('b', {}, money(inc - exp)))))
+    h('p', { class: 'muted', style: 'margin:0 0 10px' }, dayLabel(today)),
+    h('div', { class: 'tiles big' }, MODULES.map(([id, i, l]) => h('a', { class: 'tile', href: '#/' + id }, h('span', { class: 'i' }, i), h('span', { class: 'l' }, l)))),
+    h('div', { class: 'hlinks' },
+      link('#/calendar', '📅', 'Artimiausi įvykiai', evs.length > 0),
+      link('#/meals', '🍽️', 'Šiandien valgome', meals.length > 0),
+      link('#/chat', '💬', 'Naujausios žinutės', unread.length > 0),
+      link('#/budget', '💶', 'Mėnesio biudžetas', false, h('b', { class: 'small ' + (inc - exp < 0 ? 'neg' : '') }, money(inc - exp))))
   ]);
 }
 
@@ -509,6 +508,7 @@ function itemForm(i) {
 
 /* ---------- Pokalbiai ---------- */
 async function chatView() {
+  store.set('chatSeen:' + fid(), new Date().toISOString());
   const msgs = (await q(sb.from('messages').select('*').eq('family_id', fid()).order('created_at', { ascending: false }).limit(100))).reverse();
   const url = await signed(msgs.map(m => m.photo_path).filter(Boolean));
   const list = h('div', { class: 'chat' }, msgs.length ? msgs.map(m => msgBubble(m, url)) : h('div', { class: 'empty' }, 'Parašykite pirmą žinutę šeimai'));
