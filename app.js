@@ -41,7 +41,8 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const LT_MONTHS = ['sausis', 'vasaris', 'kovas', 'balandis', 'gegužė', 'birželis', 'liepa', 'rugpjūtis', 'rugsėjis', 'spalis', 'lapkritis', 'gruodis'];
 const LT_WD = ['Pr', 'An', 'Tr', 'Kt', 'Pn', 'Št', 'Sk'];
 const LT_WD_LONG = ['sekmadienis', 'pirmadienis', 'antradienis', 'trečiadienis', 'ketvirtadienis', 'penktadienis', 'šeštadienis'];
-const dayLabel = d => `${LT_WD_LONG[d.getDay()][0].toUpperCase() + LT_WD_LONG[d.getDay()].slice(1)}, ${LT_MONTHS[d.getMonth()]} ${d.getDate()} d.`;
+const LT_MONTHS_GEN = ['sausio', 'vasario', 'kovo', 'balandžio', 'gegužės', 'birželio', 'liepos', 'rugpjūčio', 'rugsėjo', 'spalio', 'lapkričio', 'gruodžio'];
+const dayLabel = d => `${LT_WD_LONG[d.getDay()][0].toUpperCase() + LT_WD_LONG[d.getDay()].slice(1)}, ${LT_MONTHS_GEN[d.getMonth()]} ${d.getDate()} d.`;
 const money = n => (Number(n) || 0).toLocaleString('lt-LT', { style: 'currency', currency: 'EUR' });
 function ago(ts) {
   const s = (Date.now() - new Date(ts)) / 1000;
@@ -459,7 +460,7 @@ function eventForm(e, dateStr) {
     },
     onDelete: e && (async () => {
       await q(sb.from('events').delete().eq('id', e.id));
-      const paths = (e.attachments || []).filter(a => a.path).map(a => a.path); if (paths.length) await sb.storage.from('family').remove(paths);
+      await removeUnusedFiles((e.attachments || []).map(a => a.path));
       route();
     })
   });
@@ -683,8 +684,20 @@ function contactForm(c) {
   });
 }
 
+
+/* Failas saugykloje gali būti naudojamas ir renginyje, ir dokumentuose – triname tik nebenaudojamus */
+async function removeUnusedFiles(paths) {
+  paths = [...new Set(paths.filter(Boolean))]; if (!paths.length) return;
+  const [docs, evs] = await Promise.all([
+    q(sb.from('documents').select('path').eq('family_id', fid()).in('path', paths)),
+    q(sb.from('events').select('attachments').eq('family_id', fid()).not('attachments', 'eq', '[]'))
+  ]);
+  const used = new Set([...docs.map(d => d.path), ...evs.flatMap(e => (e.attachments || []).map(a => a.path))]);
+  const free = paths.filter(p => !used.has(p));
+  if (free.length) await sb.storage.from('family').remove(free);
+}
 /* ---------- Dokumentai ---------- */
-const docIcon = m => m?.includes('pdf') ? '📕' : m?.startsWith('image') ? '🖼️' : m?.includes('sheet') || m?.includes('excel') ? '📊' : m?.includes('word') ? '📘' : '📄';
+const docIcon = m => m?.includes('pkpass') ? '🎫' : m?.includes('pdf') ? '📕' : m?.startsWith('image') ? '🖼️' : m?.includes('sheet') || m?.includes('excel') ? '📊' : m?.includes('word') ? '📘' : '📄';
 async function openDoc(d) { const w = window.open('', '_blank'); try { const { data } = await sb.storage.from('family').createSignedUrl(d.path, 600); if (w) w.location = data.signedUrl; else location.href = data.signedUrl; } catch (x) { w?.close(); err(x); } }
 async function docFolders() {
   const [fs, docs] = await Promise.all([
@@ -743,7 +756,7 @@ function folderEdit(folder, fRow, files) {
       location.hash = '#/docs/' + encodeURIComponent(n);
     },
     onDelete: async () => {
-      if (files.length) { await q(sb.from('documents').delete().eq('family_id', fid()).eq('folder', folder)); await sb.storage.from('family').remove(files.map(f => f.path)); }
+      if (files.length) { await q(sb.from('documents').delete().eq('family_id', fid()).eq('folder', folder)); await removeUnusedFiles(files.map(f => f.path)); }
       if (fRow) await q(sb.from('document_folders').delete().eq('id', fRow.id));
       location.hash = '#/docs';
     }
@@ -779,7 +792,7 @@ function docEdit(d, names) {
   const title = inp({ value: d.title }); const sel = folderSelect(d.folder, names);
   sheet('Dokumentas', [field('Pavadinimas', title), field('Perkelti į aplanką', sel), h('button', { class: 'btn sec block', type: 'button', onclick: () => openDoc(d) }, 'Atidaryti')], {
     onSave: async () => { await q(sb.from('documents').update({ title: title.value.trim() || d.title, folder: sel.value }).eq('id', d.id)); route(); },
-    onDelete: async () => { await q(sb.from('documents').delete().eq('id', d.id)); await sb.storage.from('family').remove([d.path]); route(); }
+    onDelete: async () => { await q(sb.from('documents').delete().eq('id', d.id)); await removeUnusedFiles([d.path]); route(); }
   });
 }
 
