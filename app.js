@@ -1164,17 +1164,21 @@ function gmailScript(token) {
 const ENDPOINT = '${CFG.SUPABASE_URL}/functions/v1/ticket-ingest';
 const TOKEN = '${token}';
 const LABEL = 'Sapovalai';
-const QUERY = (days) => 'newer_than:' + days + 'd -label:' + LABEL + ' -in:chats (filename:pkpass OR filename:pdf OR subject:(bilietas OR bilietai OR bilietą OR ticket OR tickets OR e-ticket OR eticket OR boarding OR "boarding pass" OR registracija OR rezervacija OR reservation OR booking OR "jūsų užsakymas"))';
+const WORDS = '(bilietas OR bilietai OR bilietą OR bilietus OR ticket OR tickets OR e-ticket OR eticket OR "boarding pass" OR registracija OR rezervacija OR reservation OR booking OR renginys OR koncertas)';
+// Nauji laiškai: tik nepažymėti; pirmas (6 mėn.) peržiūrėjimas: visi – serveris pats praleidžia jau apdorotus
+const QUERY = (days, all) => 'newer_than:' + days + 'd -in:chats ' + (all ? '' : '-label:' + LABEL + ' ') + '(filename:pkpass OR ' + WORDS + ')';
 
 function scanTickets(days) {
   const props = PropertiesService.getScriptProperties();
-  if (typeof days !== 'number') days = props.getProperty('backfill') === 'done' ? 7 : 120;
+  const backfill = props.getProperty('backfill') !== 'done';
+  if (typeof days !== 'number') days = backfill ? 200 : 7;
   const started = Date.now();
   const me = (Session.getActiveUser().getEmail() || '').toLowerCase();
   const label = GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
-  const threads = GmailApp.search(QUERY(days), 0, days > 7 ? 60 : 15);
+  let start = days > 7 ? Number(props.getProperty('offset') || 0) : 0;
+  const threads = GmailApp.search(QUERY(days, days > 7), start, days > 7 ? 30 : 15);
   for (const t of threads) {
-    if (Date.now() - started > 270000) return; // Google riba – tęsime kitą kartą
+    if (Date.now() - started > 270000) { if (days > 7) props.setProperty('offset', String(start)); return; } // Google riba – tęsime kitą kartą
     let ok = true;
     for (const m of t.getMessages()) {
       if (m.getDate() < new Date(Date.now() - days * 864e5)) continue;
@@ -1189,14 +1193,25 @@ function scanTickets(days) {
       if (r.getResponseCode() >= 500) ok = false; // DI perkrautas – bandys kitą kartą
     }
     if (ok) t.addLabel(label);
+    if (ok) start++;
   }
-  if (days > 7) props.setProperty('backfill', 'done');
+  if (days > 7) {
+    if (threads.length < 30) { props.setProperty('backfill', 'done'); props.deleteProperty('offset'); }
+    else props.setProperty('offset', String(start));
+  }
 }
 
-// Paleiskite VIENĄ kartą: įjungia tikrinimą kas 15 min. (pirmi paleidimai peržiūri 4 mėn. laiškus)
+// Paleiskite VIENĄ kartą: įjungia tikrinimą kas 15 min. (pirmi paleidimai peržiūri 6 mėn. laiškus)
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('scanTickets').timeBased().everyMinutes(15).create();
+  backfill();
+}
+
+// Iš naujo peržiūrėti paskutinių 6 mėn. laiškus
+function backfill() {
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty('backfill'); props.deleteProperty('offset');
   scanTickets();
 }
 `;
