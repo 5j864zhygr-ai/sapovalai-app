@@ -1151,15 +1151,16 @@ function gmailScript(token) {
 const ENDPOINT = '${CFG.SUPABASE_URL}/functions/v1/ticket-ingest';
 const TOKEN = '${token}';
 const LABEL = 'Sapovalai';
-const QUERY = 'newer_than:7d -label:' + LABEL + ' -in:chats (filename:pkpass OR filename:pdf OR subject:(bilietas OR bilietai OR bilietą OR ticket OR tickets OR e-ticket OR eticket OR boarding OR "boarding pass" OR registracija OR rezervacija OR reservation OR booking OR "jūsų užsakymas"))';
+const QUERY = (days) => 'newer_than:' + days + 'd -label:' + LABEL + ' -in:chats (filename:pkpass OR filename:pdf OR subject:(bilietas OR bilietai OR bilietą OR ticket OR tickets OR e-ticket OR eticket OR boarding OR "boarding pass" OR registracija OR rezervacija OR reservation OR booking OR "jūsų užsakymas"))';
 
-function scanTickets() {
+function scanTickets(days) {
+  days = typeof days === 'number' ? days : 7;
   const label = GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
-  const threads = GmailApp.search(QUERY, 0, 15);
+  const threads = GmailApp.search(QUERY(days), 0, days > 7 ? 60 : 15);
   for (const t of threads) {
     let ok = true;
     for (const m of t.getMessages()) {
-      if (m.getDate() < new Date(Date.now() - 7 * 864e5)) continue;
+      if (m.getDate() < new Date(Date.now() - days * 864e5)) continue;
       const atts = m.getAttachments({ includeInlineImages: false })
         .filter(a => /pdf|pkpass/i.test(a.getContentType() + a.getName()) && a.getSize() < 8e6).slice(0, 5)
         .map(a => ({ name: a.getName(), mime: a.getContentType(), data: Utilities.base64Encode(a.getBytes()) }));
@@ -1173,11 +1174,11 @@ function scanTickets() {
   }
 }
 
-// Paleiskite VIENĄ kartą: įjungia automatinį tikrinimą kas 15 minučių
+// Paleiskite VIENĄ kartą: peržiūri 4 mėn. laiškus ir įjungia tikrinimą kas 15 minučių
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('scanTickets').timeBased().everyMinutes(15).create();
-  scanTickets();
+  scanTickets(120);
 }
 `;
 }
