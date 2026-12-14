@@ -1154,10 +1154,13 @@ const LABEL = 'Sapovalai';
 const QUERY = (days) => 'newer_than:' + days + 'd -label:' + LABEL + ' -in:chats (filename:pkpass OR filename:pdf OR subject:(bilietas OR bilietai OR bilietą OR ticket OR tickets OR e-ticket OR eticket OR boarding OR "boarding pass" OR registracija OR rezervacija OR reservation OR booking OR "jūsų užsakymas"))';
 
 function scanTickets(days) {
-  days = typeof days === 'number' ? days : 7;
+  const props = PropertiesService.getScriptProperties();
+  if (typeof days !== 'number') days = props.getProperty('backfill') === 'done' ? 7 : 120;
+  const started = Date.now();
   const label = GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
   const threads = GmailApp.search(QUERY(days), 0, days > 7 ? 60 : 15);
   for (const t of threads) {
+    if (Date.now() - started > 270000) return; // Google riba – tęsime kitą kartą
     let ok = true;
     for (const m of t.getMessages()) {
       if (m.getDate() < new Date(Date.now() - days * 864e5)) continue;
@@ -1172,13 +1175,14 @@ function scanTickets(days) {
     }
     if (ok) t.addLabel(label);
   }
+  if (days > 7) props.setProperty('backfill', 'done');
 }
 
-// Paleiskite VIENĄ kartą: peržiūri 4 mėn. laiškus ir įjungia tikrinimą kas 15 minučių
+// Paleiskite VIENĄ kartą: įjungia tikrinimą kas 15 min. (pirmi paleidimai peržiūri 4 mėn. laiškus)
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('scanTickets').timeBased().everyMinutes(15).create();
-  scanTickets(120);
+  scanTickets();
 }
 `;
 }
