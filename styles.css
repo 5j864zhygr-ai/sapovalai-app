@@ -175,3 +175,11 @@ pre.txt{white-space:pre-wrap;font:inherit;margin:0}
 .remember small{display:block;font-weight:400;color:var(--muted);font-size:13px;margin-top:2px}
 
 .ai-err{background:#fff4e5;color:#6b3d00;border-radius:12px;padding:12px;margin:0 0 12px;display:flex;flex-direction:column;gap:10px;font-size:14px}
+
+.help{background:var(--bg);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px}
+.help summary{font-weight:600;color:var(--pri);cursor:pointer}
+.help ol,.steps{padding-left:20px;margin:8px 0;font-size:14px;line-height:1.5}
+.steps li{margin-bottom:6px}
+.code-box{white-space:pre-wrap;word-break:break-all;font:11px/1.4 ui-monospace,Menlo,monospace;background:#1b2133;color:#e6e9f2;padding:10px;border-radius:10px;max-height:260px;overflow:auto}
+.row.wallet{background:#000;color:#fff;border-radius:12px;padding:10px 12px;margin:6px 0}
+.row.wallet .s,.row.wallet .muted{color:#bbb}

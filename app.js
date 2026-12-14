@@ -407,6 +407,7 @@ async function eventView(e) {
   const url = await signed(att.filter(a => a.type === 'photo').map(a => a.path));
   const mapBox = e.lat != null ? h('div', { class: 'minimap', style: 'display:block' }) : null;
   const close = sheet(e.title, [
+    e.feed_id && h('div', { class: 'chip', style: `display:inline-block;margin-bottom:8px;border-color:${e.color || '#34a853'}` }, '📅 ' + (S.feedNames?.[e.feed_id] || 'Prijungtas kalendorius')),
     h('div', { class: 'row' }, h('span', { style: 'font-size:20px' }, '🕒'), h('div', { class: 'grow' }, h('div', { class: 't' }, dayLabel(d)), h('div', { class: 's' }, e.all_day ? 'Visą dieną' : hm(d) + (en ? ' – ' + hm(en) : '')))),
     who.length > 0 && h('div', { class: 'row' }, h('span', { style: 'font-size:20px' }, '👥'), h('div', { class: 'grow', style: 'display:flex;gap:6px;flex-wrap:wrap' }, who.map(m => h('span', { class: 'chip', style: `border-color:${m.color}` }, h('span', { class: 'dot', style: `background:${m.color};margin-right:6px` }), m.display_name)))),
     e.location && h('div', { class: 'row', style: 'flex-wrap:wrap' }, h('span', { style: 'font-size:20px' }, '📍'), h('div', { class: 'grow' }, h('div', { class: 't', style: 'white-space:normal' }, e.location)),
@@ -415,8 +416,14 @@ async function eventView(e) {
     e.notes && h('div', { class: 'row' }, h('span', { style: 'font-size:20px' }, '📝'), h('pre', { class: 'txt grow' }, linkify(e.notes))),
     att.length > 0 && h('div', {}, h('h3', { class: 'small muted', style: 'margin:12px 0 6px;text-transform:uppercase' }, 'Priedai'),
       h('div', { class: 'att-grid' }, att.filter(a => a.type === 'photo').map(a => h('img', { src: url(a.path), onclick: () => viewer(url(a.path)) }))),
-      att.filter(a => a.type !== 'photo').map(a => h('div', { class: 'row', onclick: () => openAttachment(a) }, h('span', { style: 'font-size:22px' }, a.type === 'link' ? '🔗' : '📄'), h('div', { class: 'grow t' }, a.name || a.url), h('span', { class: 'muted' }, '›')))),
-    h('button', { class: 'btn sec block', style: 'margin-top:12px', onclick: () => { close(); eventForm(e); } }, '✏️ Redaguoti')
+      att.filter(a => a.type !== 'photo').map(a => {
+        const wallet = /pkpass/.test(a.mime || '') || /\.pkpass$/i.test(a.name || '');
+        return h('div', { class: 'row' + (wallet ? ' wallet' : ''), onclick: () => openAttachment(a) }, h('span', { style: 'font-size:22px' }, a.type === 'link' ? '🔗' : wallet ? '🎫' : /pdf/.test(a.mime || a.name || '') ? '🎟️' : '📄'),
+          h('div', { class: 'grow' }, h('div', { class: 't' }, wallet ? 'Pridėti į Apple Wallet' : (a.name || a.url)), wallet && h('div', { class: 's' }, a.name)), h('span', { class: 'muted' }, '›'));
+      })),
+    e.feed_id ? h('p', { class: 'small muted', style: 'margin-top:12px' }, '📅 Įvykis iš prijungto kalendoriaus – keiskite jį ten (pvz. Google kalendoriuje), čia atsinaujins per 15 min.')
+      : h('button', { class: 'btn sec block', style: 'margin-top:12px', onclick: () => { close(); eventForm(e); } }, '✏️ Redaguoti'),
+    e.source === 'email' && h('p', { class: 'small muted' }, '🎟️ Sukurta automatiškai iš bilieto laiško')
   ]);
   if (mapBox && window.L) setTimeout(() => { const m = L.map(mapBox, { zoomControl: false, attributionControl: false }).setView([e.lat, e.lng], 15); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(m); L.marker([e.lat, e.lng]).addTo(m); m.invalidateSize(); }, 250);
 }
@@ -1079,12 +1086,133 @@ async function settingsView() {
       field('Šeimos pavadinimas', famName),
       h('button', { class: 'btn sec block', onclick: async () => { try { await q(sb.from('family_members').update({ display_name: name.value.trim() || S.me.display_name }).eq('family_id', fid()).eq('user_id', S.user.id)); await q(sb.from('families').update({ name: famName.value.trim() || fam.name }).eq('id', fid())); await loadMembers(); toast('Išsaugota'); } catch (x) { err(x); } } }, 'Išsaugoti')),
     await pushCard(),
+    await feedsCard(),
+    await ticketsCard(),
     isIOS && !standalone && h('div', { class: 'card' }, h('h3', {}, 'Įsidiekite į iPhone'), h('p', { class: 'small' }, 'Safari apačioje paspauskite „Bendrinti“ (kvadratas su rodykle) → „Pridėti prie pradžios ekrano“ (Add to Home Screen).')),
     h('div', { class: 'card' }, h('div', { class: 'small muted' }, S.user.email),
       h('div', { class: 'two', style: 'margin-top:8px' }, h('button', { class: 'btn sec', onclick: () => { const f = newPasswordForm(); sheet('Keisti slaptažodį', f.fields, { onSave: f.save }); } }, 'Keisti slaptažodį'), h('button', { class: 'btn bad', onclick: () => sb.auth.signOut() }, 'Atsijungti')))
   ], { back: true });
 }
 
+
+
+/* ---------- Prijungti kalendoriai (Google, iCloud ICS) ---------- */
+async function loadFeedNames() {
+  try { const fs = await q(sb.from('calendar_feeds').select('id,name').eq('family_id', fid())); S.feedNames = Object.fromEntries(fs.map(f => [f.id, f.name])); } catch { S.feedNames = {}; }
+}
+async function syncFeeds(feedId) {
+  const done = busy('Sinchronizuojamas kalendorius…');
+  try {
+    const { data, error } = await sb.functions.invoke('cal-sync', { body: feedId ? { feed_id: feedId } : {} });
+    if (error) throw error;
+    const r = (data?.results || []); const bad = r.find(x => !x.ok);
+    toast(bad ? 'Klaida: ' + bad.error : `✓ Įkelta įvykių: ${r.reduce((a, x) => a + (x.events || 0), 0)}`);
+  } catch (x) { err(x); } finally { done(); }
+}
+async function feedsCard() {
+  const feeds = await q(sb.from('calendar_feeds').select('*').eq('family_id', fid()).order('created_at'));
+  return h('div', { class: 'card' }, h('h3', {}, '📅 Prijungti kalendoriai'),
+    feeds.length ? feeds.map(f => h('div', { class: 'row' }, h('span', { class: 'dot', style: `background:${f.color || '#34a853'}` }),
+      h('div', { class: 'grow' }, h('div', { class: 't' }, f.name), h('div', { class: 's' }, f.last_error ? '⚠️ ' + f.last_error : f.last_sync ? `${f.event_count ?? 0} įvykiai · atnaujinta prieš ${ago(f.last_sync)}` : 'laukia pirmos sinchronizacijos')),
+      h('button', { class: 'btn ghost', onclick: () => feedForm(f) }, '⋯')))
+      : h('p', { class: 'small muted' }, 'Prijunkite Google ar kitą kalendorių – jo įvykiai atsiras „Šapovalų“ kalendoriuje ir atsinaujins kas 15 min.'),
+    h('div', { class: 'two', style: 'margin-top:8px' }, h('button', { class: 'btn', onclick: () => feedForm() }, '+ Prijungti'), feeds.length > 0 && h('button', { class: 'btn sec', onclick: async () => { await syncFeeds(); route(); } }, '↻ Atnaujinti dabar')));
+}
+function feedForm(f) {
+  const name = inp({ value: f?.name || 'Google kalendorius' });
+  const url = h('textarea', { placeholder: 'https://calendar.google.com/calendar/ical/…/basic.ics', style: 'min-height:80px;font-size:13px' }, f?.url || '');
+  let color = f?.color || '#34a853';
+  const colors = h('div', { class: 'chips' }, ['#34a853', '#4285f4', '#ea4335', '#fbbc04', '#9b5cff', '#00a3bf', '#ff5ca8', '#6b7389'].map(c => h('button', { type: 'button', class: 'chip', style: `background:${c};border-color:${c};width:30px;height:30px;padding:0;${c === color ? 'outline:3px solid var(--ink)' : ''}`, onclick: ev => { color = c; colors.querySelectorAll('.chip').forEach(b => b.style.outline = ''); ev.target.style.outline = '3px solid var(--ink)'; } })));
+  const help = h('details', { class: 'help' }, h('summary', {}, 'Kaip gauti Google kalendoriaus nuorodą?'),
+    h('ol', {},
+      h('li', {}, 'Kompiuteryje atidarykite ', h('a', { href: 'https://calendar.google.com/calendar/r/settings', target: '_blank' }, 'calendar.google.com → Nustatymai'), '.'),
+      h('li', {}, 'Kairėje, skiltyje „Mano kalendorių nustatymai“, paspauskite savo kalendorių.'),
+      h('li', {}, 'Slinkite žemyn iki „Integruoti kalendorių“.'),
+      h('li', {}, 'Nukopijuokite „Slaptas adresas iCal formatu“ (baigiasi .ics) ir įklijuokite čia.')),
+    h('p', { class: 'small muted' }, 'iCloud kalendoriui: iPhone Kalendorius → Kalendoriai → (i) prie kalendoriaus → „Viešas kalendorius“ → Bendrinti nuorodą.'));
+  sheet(f ? 'Kalendorius' : 'Prijungti kalendorių', [field('Pavadinimas', name), field('Kalendoriaus nuoroda (ICS)', url), help, h('span', { class: 'small muted' }, 'Spalva'), colors], {
+    saveText: f ? 'Išsaugoti' : 'Prijungti',
+    onSave: async () => {
+      const u = url.value.trim();
+      if (!/^(https?|webcal):\/\//i.test(u)) { toast('Įklijuokite nuorodą, prasidedančią https:// arba webcal://'); return false; }
+      const row = { family_id: fid(), name: name.value.trim() || 'Kalendorius', url: u, color };
+      let id = f?.id;
+      if (f) await q(sb.from('calendar_feeds').update(row).eq('id', f.id));
+      else { const [n] = await q(sb.from('calendar_feeds').insert(row).select()); id = n.id; }
+      await syncFeeds(id); await loadFeedNames(); route();
+    },
+    onDelete: f && (async () => { await q(sb.from('calendar_feeds').delete().eq('id', f.id)); await loadFeedNames(); toast('Kalendorius atjungtas, jo įvykiai pašalinti'); route(); })
+  });
+}
+
+/* ---------- Bilietų asistentas (Gmail) ---------- */
+function gmailScript(token) {
+  return `// Šapovalai – bilietų asistentas. Peržiūri Gmail ir siunčia bilietų laiškus į Šapovalų kalendorių.
+const ENDPOINT = '${CFG.SUPABASE_URL}/functions/v1/ticket-ingest';
+const TOKEN = '${token}';
+const LABEL = 'Sapovalai';
+const QUERY = 'newer_than:7d -label:' + LABEL + ' -in:chats (filename:pkpass OR filename:pdf OR subject:(bilietas OR bilietai OR bilietą OR ticket OR tickets OR e-ticket OR eticket OR boarding OR "boarding pass" OR registracija OR rezervacija OR reservation OR booking OR "jūsų užsakymas"))';
+
+function scanTickets() {
+  const label = GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
+  const threads = GmailApp.search(QUERY, 0, 15);
+  for (const t of threads) {
+    let ok = true;
+    for (const m of t.getMessages()) {
+      if (m.getDate() < new Date(Date.now() - 7 * 864e5)) continue;
+      const atts = m.getAttachments({ includeInlineImages: false })
+        .filter(a => /pdf|pkpass/i.test(a.getContentType() + a.getName()) && a.getSize() < 8e6).slice(0, 5)
+        .map(a => ({ name: a.getName(), mime: a.getContentType(), data: Utilities.base64Encode(a.getBytes()) }));
+      const payload = { token: TOKEN, message_id: m.getId(), subject: m.getSubject(), from: m.getFrom(),
+        date: m.getDate().toISOString(), body: m.getPlainBody().slice(0, 20000), attachments: atts };
+      const r = UrlFetchApp.fetch(ENDPOINT, { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true });
+      Logger.log(m.getSubject() + ' → ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
+      if (r.getResponseCode() >= 500) ok = false; // DI perkrautas – bandys kitą kartą
+    }
+    if (ok) t.addLabel(label);
+  }
+}
+
+// Paleiskite VIENĄ kartą: įjungia automatinį tikrinimą kas 15 minučių
+function setup() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('scanTickets').timeBased().everyMinutes(15).create();
+  scanTickets();
+}
+`;
+}
+async function ticketsCard() {
+  const [toks, imps] = await Promise.all([
+    q(sb.from('ingest_tokens').select('*').eq('user_id', S.user.id).eq('family_id', fid())),
+    q(sb.from('ticket_imports').select('*, events(title,starts_at)').eq('family_id', fid()).eq('status', 'created').order('created_at', { ascending: false }).limit(5))
+  ]);
+  const tok = toks[0];
+  return h('div', { class: 'card' }, h('h3', {}, '🎟️ Bilietų asistentas (Gmail)'),
+    h('p', { class: 'small' }, 'Pats suranda bilietų laiškus jūsų Gmail pašte ir sukuria renginį kalendoriuje su prisegtais bilietais (PDF ar Apple Wallet).'),
+    tok ? [
+      h('p', { class: 'small muted' }, tok.last_used ? `✓ Veikia · paskutinis patikrinimas prieš ${ago(tok.last_used)}` : '⏳ Laukiama, kol Gmail scenarijus prisijungs (atlikite nustatymą).'),
+      imps.length > 0 && h('div', {}, imps.map(i => h('div', { class: 'row small' }, '🎫', h('div', { class: 'grow' }, i.events?.title || i.subject, h('div', { class: 's' }, i.events ? new Date(i.events.starts_at).toLocaleDateString('lt-LT') : ''))))),
+      h('div', { class: 'two', style: 'margin-top:8px' }, h('button', { class: 'btn sec', onclick: () => ticketSetup(tok.token) }, 'Nustatymo instrukcija'),
+        h('button', { class: 'btn bad', onclick: async () => { if (!confirm('Išjungti bilietų asistentą? Gmail scenarijus nebegalės kurti įvykių.')) return; await q(sb.from('ingest_tokens').delete().eq('token', tok.token)); route(); } }, 'Išjungti'))
+    ] : h('button', { class: 'btn block', onclick: async () => { try { const [t] = await q(sb.from('ingest_tokens').insert({ family_id: fid(), user_id: S.user.id }).select()); ticketSetup(t.token); } catch (x) { err(x); } } }, 'Įjungti bilietų asistentą'));
+}
+function ticketSetup(token) {
+  const code = gmailScript(token);
+  const pre = h('pre', { class: 'code-box' }, code);
+  sheet('Gmail bilietų asistentas', [
+    h('p', { class: 'small' }, 'Šį nustatymą reikia atlikti VIENĄ kartą, patogiausia kompiuteryje. Užtruks ~3 min.'),
+    h('ol', { class: 'steps' },
+      h('li', {}, 'Paspauskite „Kopijuoti kodą“ žemiau.'),
+      h('li', {}, 'Atidarykite ', h('a', { href: 'https://script.google.com/home/projects/create', target: '_blank' }, 'script.google.com → Naujas projektas'), ' (prisijunkite su tuo Gmail, kuriame gaunate bilietus).'),
+      h('li', {}, 'Ištrinkite ten esantį tekstą ir įklijuokite nukopijuotą kodą. Spauskite 💾 (Save).'),
+      h('li', {}, 'Viršuje pasirinkite funkciją „setup“ ir spauskite ▶ Run.'),
+      h('li', {}, 'Google paprašys leidimo: „Review permissions“ → pasirinkite savo paskyrą → „Advanced“ → „Go to … (unsafe)“ → „Allow“. Tai jūsų pačių scenarijus, todėl Google rodo įspėjimą.'),
+      h('li', {}, 'Viskas! Gmail bus tikrinamas kas 15 min., o rasti bilietai atsiras kalendoriuje. Apdoroti laiškai pažymimi žyme „Sapovalai“.')),
+    h('button', { class: 'btn block', onclick: async () => { try { await navigator.clipboard.writeText(code); toast('✓ Kodas nukopijuotas'); } catch { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Pažymėta – nukopijuokite'); } } }, '📋 Kopijuoti kodą'),
+    h('p', { class: 'small muted' }, 'iCloud paštui: iCloud.com → Mail → ⚙️ → Taisyklės → „Jei tema turi „bilietas“ arba „ticket“ → Persiųsti į“ jūsų Gmail adresą.'),
+    h('details', { class: 'help' }, h('summary', {}, 'Rodyti kodą'), pre)
+  ]);
+}
 
 /* ---------- Pranešimai (Web Push) ---------- */
 function b64ToBytes(b) { const pad = '='.repeat((4 - b.length % 4) % 4); const s = atob((b + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); }
@@ -1143,6 +1271,7 @@ async function boot() {
   if (!mem.length) { S.family = null; return onboardingView(); }
   S.family = mem[0].families;
   await loadMembers();
+  loadFeedNames();
   subscribe();
   route();
 }
