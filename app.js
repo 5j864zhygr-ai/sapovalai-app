@@ -1157,6 +1157,7 @@ function scanTickets(days) {
   const props = PropertiesService.getScriptProperties();
   if (typeof days !== 'number') days = props.getProperty('backfill') === 'done' ? 7 : 120;
   const started = Date.now();
+  const me = (Session.getActiveUser().getEmail() || '').toLowerCase();
   const label = GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
   const threads = GmailApp.search(QUERY(days), 0, days > 7 ? 60 : 15);
   for (const t of threads) {
@@ -1164,6 +1165,7 @@ function scanTickets(days) {
     let ok = true;
     for (const m of t.getMessages()) {
       if (m.getDate() < new Date(Date.now() - days * 864e5)) continue;
+      if (me && m.getFrom().toLowerCase().indexOf(me) >= 0) continue; // savo išsiųstų (persiųstų) laiškų neimame
       const atts = m.getAttachments({ includeInlineImages: false })
         .filter(a => /pdf|pkpass/i.test(a.getContentType() + a.getName()) && a.getSize() < 8e6).slice(0, 5)
         .map(a => ({ name: a.getName(), mime: a.getContentType(), data: Utilities.base64Encode(a.getBytes()) }));
