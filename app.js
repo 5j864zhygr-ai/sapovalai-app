@@ -1316,3 +1316,18 @@ sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; lastUid = uid; S.user = session?.user; return newPasswordView(); }
   if (uid !== lastUid) { lastUid = uid; boot().catch(err); }
 });
+
+// Slaptažodžio laukeliuose – akutė parodyti / paslėpti slaptažodį
+const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.5 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+function addEye(input) {
+  if (input.dataset.eye) return; input.dataset.eye = '1';
+  const wrap = document.createElement('span'); wrap.className = 'pw-wrap';
+  input.parentNode.insertBefore(wrap, input); wrap.appendChild(input);
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'pw-eye'; b.innerHTML = EYE; b.setAttribute('aria-label', 'Rodyti slaptažodį');
+  b.addEventListener('mousedown', e => e.preventDefault());
+  b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); const show = input.type === 'password'; input.type = show ? 'text' : 'password'; b.innerHTML = show ? EYE_OFF : EYE; b.setAttribute('aria-label', show ? 'Slėpti slaptažodį' : 'Rodyti slaptažodį'); });
+  wrap.appendChild(b);
+}
+new MutationObserver(() => document.querySelectorAll('input[type=password]:not([data-eye])').forEach(i => i.parentNode && addEye(i)))
+  .observe(document.documentElement, { childList: true, subtree: true });
