@@ -155,7 +155,7 @@ function authView(mode = 'login') {
   const remember = inp({ type: 'checkbox', checked: remembered });
   const saveRemember = () => {
     if (remember.checked) { store.set('remember', '1'); store.set('rememberEmail', email.value.trim()); }
-    else { store.set('remember', '0'); store.set('rememberEmail', ''); try { sessionStorage.setItem('tempSession', '1'); } catch { } }
+    else { store.set('remember', '0'); store.set('rememberEmail', ''); }
   };
   const go = async e => {
     e.preventDefault();
@@ -174,7 +174,7 @@ function authView(mode = 'login') {
     h('h1', {}, CFG.APP_NAME), h('p', { class: 'muted' }, 'Šeimos kalendorius, sąrašai, pokalbiai ir daugiau'),
     h('form', { class: 'card', onsubmit: go, method: 'post', action: '#', autocomplete: 'on' },
       field('El. paštas', email), field('Slaptažodis', pass),
-      mode === 'login' && h('label', { class: 'remember' }, remember, h('span', {}, 'Prisiminti mane', h('small', {}, 'Liksite prisijungę šiame telefone, el. paštas bus įsimintas'))),
+      mode === 'login' && h('label', { class: 'remember' }, remember, h('span', {}, 'Prisiminti el. paštą', h('small', {}, 'Prisijungus liksite prisijungę, kol patys neatsijungsite'))),
       h('button', { class: 'btn block', type: 'submit' }, mode === 'login' ? 'Prisijungti' : 'Susikurti paskyrą')),
     mode === 'login' && h('p', {}, h('button', { class: 'btn ghost', onclick: () => forgotView(email.value.trim()) }, 'Pamiršote slaptažodį?')),
     h('p', {}, h('button', { class: 'btn ghost', onclick: () => authView(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? 'Neturite paskyros? Registruokitės' : 'Jau turite paskyrą? Prisijunkite'))
@@ -1299,8 +1299,7 @@ async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   S.user = session?.user || null;
   if (!S.user) { S.family = null; return authView(); }
-  let temp = false; try { temp = !!sessionStorage.getItem('tempSession'); } catch { }
-  if (store.get('remember') === '0' && !temp) { await sb.auth.signOut(); return; }
+  // Visada liekame prisijungę – atsijungiama tik paspaudus „Atsijungti“
   if (S.recovery) return newPasswordView();
   const mem = await q(sb.from('family_members').select('family_id, families(*)').eq('user_id', S.user.id).limit(1));
   if (!mem.length) { S.family = null; return onboardingView(); }
