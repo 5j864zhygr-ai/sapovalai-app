@@ -91,18 +91,26 @@ function memberSelect(val, emptyText = '— niekas —') {
 }
 
 /* Nuotraukų mažinimas prieš įkeliant */
+const withTimeout = (pr, ms, msg = 'timeout') => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+function decodeImg(file) {
+  // Atsarginis būdas (pvz. HEIC iPhone'e): naršyklės <img> dekoderis
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => { res(im); setTimeout(() => URL.revokeObjectURL(u), 1000); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('img')); }; im.src = u; });
+}
 async function shrink(file, max = 1600) {
-  if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+  if (!file.type.startsWith('image/') && !/\.(heic|heif|jpe?g|png|webp)$/i.test(file.name || '')) return file;
+  if (file.type === 'image/gif') return file;
   try {
-    const bmp = await createImageBitmap(file);
-    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', 0.85));
+    let src; try { src = await withTimeout(createImageBitmap(file), 8000); } catch { src = await withTimeout(decodeImg(file), 10000); }
+    const w = src.width || src.naturalWidth, hh = src.height || src.naturalHeight;
+    const k = Math.min(1, max / Math.max(w, hh));
+    const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hh * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    try { src.close && src.close(); } catch { }
+    return await withTimeout(new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', 0.85)), 8000);
   } catch { return file; }
 }
-async function upload(folder, file, isImage = true) {
-  const blob = isImage ? await shrink(file) : file;
+async function upload(folder, file, isImage = true, max = 1600) {
+  const blob = isImage ? await shrink(file, max) : file;
   const ext = isImage && blob !== file ? 'jpg' : (file.name.split('.').pop() || 'bin').toLowerCase();
   const path = `${fid()}/${folder}/${uuid()}.${ext}`;
   await q(sb.storage.from('family').upload(path, blob, { contentType: blob.type || file.type || 'application/octet-stream' }));
@@ -825,7 +833,7 @@ async function recipesView() {
 function newRecipeMenu() {
   const close = sheet('Naujas receptas', [
     h('button', { class: 'btn block big-opt', onclick: () => { close(); importFromUrl(); } }, '🔗 Iš nuorodos', h('small', {}, 'Įklijuokite recepto svetainės adresą')),
-    h('button', { class: 'btn block big-opt', onclick: () => { close(); importFromImage(); } }, '📷 Iš nuotraukos', h('small', {}, 'Pinterest, ekrano nuotrauka, knygos puslapis')),
+    h('button', { class: 'btn block big-opt', onclick: () => { close(); importFromImage(); } }, '📷 Iš nuotraukų', h('small', {}, 'Galite pasirinkti kelias: Pinterest, ekrano nuotraukos, knygos puslapiai')),
     h('button', { class: 'btn sec block big-opt', onclick: () => { close(); recipeForm(); } }, '✍️ Įrašyti ranka')
   ]);
 }
@@ -835,11 +843,13 @@ const AI_ERR = {
   ai_failed: 'DI atpažinimas nepavyko, bandykite dar kartą.', ai_busy: 'Google DI šiuo metu perkrautas. Palaukite minutę ir spauskite „Bandyti dar kartą“.', ai_key_bad: 'DI raktas neteisingas – patikrinkite GEMINI_API_KEY Supabase nustatymuose.', ai_parse: 'Nepavyko sudėlioti recepto.', no_image: 'Nepavyko perskaityti nuotraukos.'
 };
 function busy(text) {
-  const el = h('div', { class: 'busy' }, h('div', { class: 'spin' }), text);
-  document.body.append(el); return () => el.remove();
+  const t = h('span', {}, text);
+  const el = h('div', { class: 'busy' }, h('div', { class: 'spin' }), t);
+  document.body.append(el);
+  const done = () => el.remove(); done.text = (x) => { t.textContent = x; }; return done;
 }
 async function callRecipe(body) {
-  const { data, error } = await sb.functions.invoke('recipe', { body });
+  const { data, error } = await withTimeout(sb.functions.invoke('recipe', { body }), 110000, 'ai_timeout');
   if (error) throw error;
   return data || {};
 }
@@ -867,20 +877,29 @@ function importFromUrl() {
     }
   });
 }
-async function recognizeImage(path) {
-  const done = busy('Atpažįstamas receptas iš nuotraukos…');
+async function recognizeImage(paths) {
+  paths = [].concat(paths);
+  const done = busy(paths.length > 1 ? `Kuriamas receptas iš ${paths.length} nuotraukų…` : 'Atpažįstamas receptas iš nuotraukos…');
   let d = {};
-  try { d = await callRecipe({ mode: 'image', path }); } catch (x) { d = { error: 'ai_failed' }; console.error(x); } finally { done(); }
-  const draft = draftFrom({ ...d, photo_path: path });
-  if (d.error) { draft._error = AI_ERR[d.error] || 'Nepavyko atpažinti'; draft._retry = () => recognizeImage(path); }
+  try { d = await callRecipe({ mode: 'image', paths }); } catch (x) { d = { error: x?.message === 'ai_timeout' ? 'ai_busy' : 'ai_failed' }; console.error(x); } finally { done(); }
+  const draft = draftFrom({ ...d, photo_path: paths[0] });
+  if (d.error) { draft._error = AI_ERR[d.error] || 'Nepavyko atpažinti'; draft._retry = () => recognizeImage(paths); }
   recipeForm(null, draft);
 }
 async function importFromImage() {
-  const [f] = await pickFiles(); if (!f) return;
+  let files = await pickFiles({ multiple: true }); if (!files.length) return;
+  if (files.length > 6) { toast('Naudojamos pirmos 6 nuotraukos'); files = files.slice(0, 6); }
   const done = busy('Įkeliama nuotrauka…');
-  let path;
-  try { path = await upload('recipes', f); } catch (x) { err(x); } finally { done(); }
-  if (path) recognizeImage(path);
+  const paths = [];
+  try {
+    for (let i = 0; i < files.length; i++) {
+      done.text(files.length > 1 ? `Įkeliama nuotrauka ${i + 1} iš ${files.length}…` : 'Įkeliama nuotrauka…');
+      try { paths.push(await withTimeout(upload('recipes', files[i], true, 1400), 60000)); } catch (x) { console.error(x); }
+    }
+  } finally { done(); }
+  if (!paths.length) { toast('Nepavyko įkelti nuotraukos – patikrinkite internetą ir bandykite dar kartą'); return; }
+  if (paths.length < files.length) toast(`Įkelta ${paths.length} iš ${files.length} nuotraukų`);
+  recognizeImage(paths);
 }
 async function recipeView(id) {
   const [r] = await q(sb.from('recipes').select('*').eq('id', id));
