@@ -142,7 +142,7 @@ function pickFiles({ accept = 'image/*', multiple = false } = {}) {
 
 /* ---------- Ekrano karkasas ---------- */
 const TABS = [['home', '🏠', 'Pradžia'], ['calendar', '📅', 'Kalendorius'], ['chat', '💬', 'Pokalbiai']];
-const MODULES = [['lists', '🛒', 'Sąrašai'], ['photos', '🖼️', 'Nuotraukos'], ['places', '📍', 'Vietos'], ['contacts', '📇', 'Kontaktai'], ['docs', '📁', 'Dokumentai'], ['recipes', '🍲', 'Receptai'], ['meals', '🍽️', 'Patiekalai'], ['budget', '💶', 'Biudžetas'], ['settings', '⚙️', 'Nustatymai']];
+const MODULES = [['lists', '🛒', 'Sąrašai'], ['photos', '🖼️', 'Nuotraukos'], ['places', '📍', 'Vietos'], ['contacts', '📇', 'Kontaktai'], ['docs', '📁', 'Dokumentai'], ['recipes', '🍲', 'Receptai'], ['meals', '🍽️', 'Savaitės meniu'], ['budget', '💶', 'Biudžetas'], ['settings', '⚙️', 'Nustatymai']];
 function layout(title, content, { back, fab, activeTab } = {}) {
   const tab = activeTab || (location.hash.slice(2).split('/')[0] || 'home');
   const tabOn = TABS.some(t => t[0] === tab) ? tab : 'home';
@@ -990,45 +990,256 @@ function recipeForm(r, draft) {
   });
 }
 
-/* ---------- Patiekalų planas ---------- */
+/* ---------- Patiekalų planas (savaitės meniu) ---------- */
 const SLOTS = ['pusryčiai', 'priešpiečiai', 'pietūs', 'vakarienė', 'užkandis'];
+const SLOT_MEAL = { 'pusryčiai': ['Pusryčiai'], 'priešpiečiai': ['Priešpiečiai', 'Užkandžiai'], 'pietūs': ['Pietūs'], 'vakarienė': ['Vakarienė'], 'užkandis': ['Užkandžiai', 'Desertai'] };
+const SLOT_ICON = { 'pusryčiai': '🍳', 'priešpiečiai': '🥪', 'pietūs': '🍲', 'vakarienė': '🍽️', 'užkandis': '🍎' };
+const peopleCount = () => S.family?.meal_people || 4;
+let recipeCache = null;
+async function allRecipes(force) {
+  if (!recipeCache || force) recipeCache = await q(sb.from('recipes').select('id,title,meal_type,category,servings,minutes,ingredients,photo_path,image_url').eq('family_id', fid()).order('title'));
+  return recipeCache;
+}
+function pickForSlot(recipes, slot, avoid) {
+  const types = SLOT_MEAL[slot] || [];
+  let pool = recipes.filter(r => types.includes(r.meal_type) && !avoid.has(r.id));
+  if (!pool.length) pool = recipes.filter(r => types.includes(r.meal_type));
+  if (!pool.length) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 async function mealsView() {
   const t = new Date(); t.setHours(0, 0, 0, 0);
   S.mealWeek ||= addDays(t, -((t.getDay() + 6) % 7));
   const w0 = S.mealWeek, w1 = addDays(w0, 6);
-  const meals = await q(sb.from('meals').select('*, recipes(id,title,ingredients)').eq('family_id', fid()).gte('date', ymd(w0)).lte('date', ymd(w1)));
+  const [meals, recipes] = await Promise.all([
+    q(sb.from('meals').select('*, recipes(id,title,ingredients,servings,photo_path,image_url,minutes)').eq('family_id', fid()).gte('date', ymd(w0)).lte('date', ymd(w1))),
+    allRecipes(true)
+  ]);
+  const urls = await signed(meals.map(m => m.recipes?.photo_path).filter(Boolean));
   const shift = n => { S.mealWeek = addDays(w0, 7 * n); mealsView(); };
   const days = [...Array(7)].map((_, i) => addDays(w0, i));
-  const weekShopping = () => {
-    const lines = meals.flatMap(m => (m.recipes?.ingredients || '').split('\n').map(s => s.trim()).filter(Boolean));
-    if (!lines.length) return toast('Šią savaitę suplanuoti receptai neturi ingredientų');
-    toShopping(lines);
+  const swap = async m => {
+    const used = new Set(meals.map(x => x.recipe_id).filter(Boolean));
+    const r = pickForSlot(recipes, m.slot, used);
+    if (!r) return toast('Šiam valgiui receptų nėra');
+    await q(sb.from('meals').update({ recipe_id: r.id, title: null }).eq('id', m.id)); mealsView();
   };
-  layout('Patiekalai', [
-    h('div', { class: 'cal-head' }, h('button', { class: 'btn ghost', onclick: () => shift(-1) }, '‹'), h('b', { style: 'font-size:16px' }, `${w0.getMonth() + 1}-${pad(w0.getDate())} – ${w1.getMonth() + 1}-${pad(w1.getDate())}`), h('button', { class: 'btn ghost', onclick: () => shift(1) }, '›')),
+  layout('Savaitės meniu', [
+    h('div', { class: 'cal-head' }, h('button', { class: 'btn ghost', onclick: () => shift(-1) }, '‹'), h('b', { style: 'font-size:16px' }, `${LT_MONTHS_GEN[w0.getMonth()]} ${w0.getDate()} – ${LT_MONTHS_GEN[w1.getMonth()]} ${w1.getDate()} d.`), h('button', { class: 'btn ghost', onclick: () => shift(1) }, '›')),
+    h('div', { class: 'two', style: 'margin-bottom:10px' },
+      h('button', { class: 'btn', onclick: () => suggestMenu(w0, meals, recipes) }, '✨ Pasiūlyk meniu'),
+      h('button', { class: 'btn sec', onclick: () => weekShoppingList(meals) }, '🛒 Į pirkinių sąrašą')),
+    h('div', { class: 'muted small', style: 'margin:-2px 0 10px;text-align:center' }, `Valgytojų: ${peopleCount()} · `, h('a', { href: 'javascript:void 0', onclick: peopleForm }, 'keisti')),
     days.map(d => {
-      const k = ymd(d); const dm = meals.filter(m => m.date === k);
-      return h('div', { class: 'card day' + (k === ymd(t) ? ' today' : ''), style: k === ymd(t) ? 'border:2px solid var(--pri)' : '' }, h('h4', {}, dayLabel(d)),
-        dm.sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)).map(m => h('div', { class: 'slot', onclick: () => m.recipes ? (location.hash = '#/recipe/' + m.recipes.id) : mealForm(m) }, h('span', { class: 'lb' }, m.slot), h('span', { class: 'grow' }, m.recipes?.title || m.title),
-          h('button', { class: 'btn bad', style: 'padding:2px 6px', onclick: async e => { e.stopPropagation(); await q(sb.from('meals').delete().eq('id', m.id)); mealsView(); } }, '✕'))),
+      const k = ymd(d); const dm = meals.filter(m => m.date === k).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
+      return h('div', { class: 'card day' + (k === ymd(t) ? ' today' : '') }, h('h4', {}, dayLabel(d)),
+        dm.map(m => {
+          const img = m.recipes && recipeImg(m.recipes, urls);
+          return h('div', { class: 'mslot', onclick: () => m.recipes ? (location.hash = '#/recipe/' + m.recipes.id) : mealForm(m) },
+            img ? h('img', { src: img, referrerpolicy: 'no-referrer', loading: 'lazy' }) : h('span', { class: 'mico' }, SLOT_ICON[m.slot] || '🍽️'),
+            h('div', { class: 'grow' }, h('div', { class: 'lb' }, m.slot), h('div', { class: 'tt' }, m.recipes?.title || m.title)),
+            m.recipe_id && h('button', { class: 'ib', title: 'Kitas receptas', onclick: e => { e.stopPropagation(); swap(m); } }, '🔄'),
+            h('button', { class: 'ib', title: 'Keisti', onclick: e => { e.stopPropagation(); mealForm(m); } }, '✏️'),
+            h('button', { class: 'ib', title: 'Pašalinti', onclick: async e => { e.stopPropagation(); await q(sb.from('meals').delete().eq('id', m.id)); mealsView(); } }, '✕'));
+        }),
         h('button', { class: 'btn ghost', style: 'padding:4px 0', onclick: () => mealForm(null, k) }, '+ Pridėti'));
     }),
-    h('button', { class: 'btn sec block', onclick: weekShopping }, '🛒 Savaitės ingredientai → pirkiniai')
+    meals.length > 0 && h('button', { class: 'btn ghost block', style: 'margin-top:6px', onclick: async () => { if (!confirm('Išvalyti visą šios savaitės meniu?')) return; await q(sb.from('meals').delete().eq('family_id', fid()).gte('date', ymd(w0)).lte('date', ymd(w1))); mealsView(); } }, '🗑 Išvalyti savaitę')
   ], { back: true });
 }
-async function mealForm(m, dateStr, recipeId) {
-  const rs = await q(sb.from('recipes').select('id,title').eq('family_id', fid()).order('title'));
-  const date = inp({ type: 'date', value: m?.date || dateStr });
-  const slot = h('select', {}, SLOTS.map(s => h('option', { selected: s === (m?.slot || 'vakarienė') }, s)));
-  const rec = h('select', {}, h('option', { value: '' }, '— be recepto —'), rs.map(r => h('option', { value: r.id, selected: r.id === (m?.recipe_id || recipeId) }, r.title)));
-  const title = inp({ value: m?.title || '', placeholder: 'arba tiesiog įrašykite, pvz. „Picos vakaras“' });
-  sheet('Patiekalas', [field('Data', date), field('Valgis', slot), field('Receptas', rec), field('Pavadinimas', title)], {
+
+function peopleForm() {
+  const n = inp({ type: 'number', inputmode: 'numeric', min: 1, max: 20, value: peopleCount() });
+  sheet('Kiek žmonių valgo?', [field('Valgytojų skaičius', n), h('p', { class: 'small muted' }, 'Pagal šį skaičių perskaičiuojami ingredientų kiekiai pirkinių sąraše (pvz. receptas 2 porcijoms, valgo 4 – kiekiai dvigubinami).')], {
     onSave: async () => {
-      if (!rec.value && !title.value.trim()) { toast('Pasirinkite receptą arba įrašykite pavadinimą'); return false; }
-      const row = { family_id: fid(), date: date.value, slot: slot.value, recipe_id: rec.value || null, title: title.value.trim() || null };
+      const v = Math.max(1, Math.min(20, +n.value || 4));
+      await q(sb.from('families').update({ meal_people: v }).eq('id', fid()));
+      S.family.meal_people = v; mealsView();
+    }
+  });
+}
+
+function suggestMenu(w0, meals, recipes) {
+  const slotChecks = ['pusryčiai', 'pietūs', 'vakarienė', 'priešpiečiai', 'užkandis'].map(s => {
+    const c = inp({ type: 'checkbox', checked: ['pusryčiai', 'pietūs', 'vakarienė'].includes(s) });
+    return { s, c, el: h('label', { class: 'row', style: 'gap:12px' }, c, h('span', { class: 'grow' }, (SLOT_ICON[s] || '') + ' ' + s[0].toUpperCase() + s.slice(1)), h('span', { class: 'muted small' }, recipes.filter(r => SLOT_MEAL[s].includes(r.meal_type)).length + ' rec.')) };
+  });
+  const dayChecks = [...Array(7)].map((_, i) => { const d = addDays(w0, i); const c = inp({ type: 'checkbox', checked: true }); return { d, c, el: h('label', { class: 'chip-check' }, c, LT_WD_LONG[d.getDay()].slice(0, 3)) }; });
+  const replace = inp({ type: 'checkbox' });
+  sheet('✨ Pasiūlyti savaitės meniu', [
+    h('p', { class: 'small muted' }, 'Programėlė parinks įvairius receptus iš jūsų receptų (be pasikartojimų per savaitę). Vėliau bet kurį patiekalą galėsite pakeisti 🔄 mygtuku.'),
+    h('div', { class: 'card', style: 'padding:4px 12px' }, slotChecks.map(x => x.el)),
+    h('div', { class: 'field' }, h('span', {}, 'Dienos'), h('div', { class: 'chips' }, dayChecks.map(x => x.el))),
+    h('label', { class: 'row', style: 'gap:12px' }, replace, h('span', { class: 'grow' }, 'Pakeisti ir jau suplanuotus patiekalus'))
+  ], {
+    saveText: 'Sudaryti',
+    onSave: async () => {
+      const slots = slotChecks.filter(x => x.c.checked).map(x => x.s);
+      const ds = dayChecks.filter(x => x.c.checked).map(x => ymd(x.d));
+      if (!slots.length || !ds.length) { toast('Pasirinkite valgius ir dienas'); return false; }
+      // Neseniai (praėjusios 2 sav.) valgytų receptų vengiame
+      const recent = await q(sb.from('meals').select('recipe_id').eq('family_id', fid()).gte('date', ymd(addDays(w0, -14))).lt('date', ymd(w0)));
+      const avoid = new Set(recent.map(x => x.recipe_id).filter(Boolean));
+      const keep = replace.checked ? [] : meals;
+      keep.forEach(m => m.recipe_id && avoid.add(m.recipe_id));
+      if (replace.checked) {
+        const ids = meals.filter(m => ds.includes(m.date) && slots.includes(m.slot)).map(m => m.id);
+        if (ids.length) await q(sb.from('meals').delete().in('id', ids));
+      }
+      const rows = [];
+      for (const d of ds) for (const s of slots) {
+        if (keep.some(m => m.date === d && m.slot === s)) continue;
+        const r = pickForSlot(recipes, s, avoid);
+        if (!r) continue;
+        avoid.add(r.id);
+        rows.push({ family_id: fid(), date: d, slot: s, recipe_id: r.id });
+      }
+      if (!rows.length) { toast('Nėra ką pridėti – viskas jau suplanuota'); return; }
+      await q(sb.from('meals').insert(rows));
+      toast(`✓ Suplanuota patiekalų: ${rows.length}`);
+      mealsView();
+    }
+  });
+}
+
+async function mealForm(m, dateStr, recipeId) {
+  const recipes = await allRecipes();
+  const date = inp({ type: 'date', value: m?.date || dateStr || ymd(new Date()) });
+  let slotV = m?.slot || 'vakarienė';
+  let chosen = recipes.find(r => r.id === (m?.recipe_id || recipeId)) || null;
+  if (!m && chosen) slotV = Object.keys(SLOT_MEAL).find(s => SLOT_MEAL[s].includes(chosen.meal_type)) || slotV;
+  const slot = h('select', {}, SLOTS.map(s => h('option', { selected: s === slotV }, s)));
+  const title = inp({ value: m?.title || '', placeholder: 'arba tiesiog įrašykite, pvz. „Picos vakaras“' });
+  const search = inp({ type: 'search', placeholder: '🔍 Ieškoti recepto…', autocomplete: 'off' });
+  const onlySlot = inp({ type: 'checkbox', checked: !chosen });
+  const list = h('div', { class: 'rpick' });
+  const sel = h('div', { class: 'rsel' });
+  const drawSel = () => sel.replaceChildren(chosen ? h('div', { class: 'row' }, h('b', { class: 'grow' }, '✓ ' + chosen.title), h('button', { type: 'button', class: 'btn ghost', onclick: () => { chosen = null; drawSel(); draw(); } }, '✕')) : h('div', { class: 'muted small' }, 'Receptas nepasirinktas'));
+  const draw = () => {
+    const qv = search.value.trim().toLowerCase();
+    const types = SLOT_MEAL[slot.value] || [];
+    const items = recipes.filter(r => (!onlySlot.checked || types.includes(r.meal_type)) && (!qv || r.title.toLowerCase().includes(qv) || (r.ingredients || '').toLowerCase().includes(qv))).slice(0, 60);
+    list.replaceChildren(...(items.length ? items.map(r => h('button', { type: 'button', class: 'ropt' + (chosen?.id === r.id ? ' on' : ''), onclick: () => { chosen = r; drawSel(); draw(); } },
+      h('span', { class: 'grow' }, r.title), h('span', { class: 'muted small' }, [r.category, r.minutes && r.minutes + ' min.'].filter(Boolean).join(' · ')))) : [h('div', { class: 'muted small', style: 'padding:10px' }, 'Nerasta')]));
+  };
+  search.addEventListener('input', draw); slot.addEventListener('change', draw); onlySlot.addEventListener('change', draw);
+  drawSel(); draw();
+  sheet('Patiekalas', [h('div', { class: 'two' }, field('Data', date), field('Valgis', slot)), sel, search,
+    h('label', { class: 'row', style: 'gap:10px;margin:6px 0' }, onlySlot, h('span', { class: 'small' }, 'Rodyti tik šiam valgiui tinkančius')), list,
+    field('Arba pavadinimas be recepto', title)], {
+    onSave: async () => {
+      if (!chosen && !title.value.trim()) { toast('Pasirinkite receptą arba įrašykite pavadinimą'); return false; }
+      const row = { family_id: fid(), date: date.value, slot: slot.value, recipe_id: chosen?.id || null, title: chosen ? null : title.value.trim() };
       if (m) await q(sb.from('meals').update(row).eq('id', m.id)); else await q(sb.from('meals').insert(row));
-      toast('Įtraukta į planą');
+      toast('Įtraukta į meniu');
       if (location.hash.startsWith('#/meals')) mealsView();
+    },
+    onDelete: m && (async () => { await q(sb.from('meals').delete().eq('id', m.id)); mealsView(); })
+  });
+}
+
+/* ---- Ingredientų sujungimas pirkinių sąrašui ---- */
+const FRAC = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+const UNIT_RX = '(kg|g|mg|l|ml|dl|vnt\\.?|v\\.\\s?š\\.?|a\\.\\s?š\\.?|šaukšt\\w*|šaukštel\\w*|riek\\w*|skiltel\\w*|sauj\\w*|pak\\.?|pakel\\w*|stiklin\\w*|puodel\\w*|žiupsnel\\w*|šlakel\\w*|lapel\\w*|stieb\\w*|gabal\\w*)';
+function parseNum(s) {
+  s = String(s).trim().replace(',', '.');
+  for (const [k, v] of Object.entries(FRAC)) if (s.includes(k)) { const w = parseFloat(s.replace(k, '')) || 0; return w + v; }
+  const r = s.match(/^(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)$/); if (r) return +r[2]; // intervalas – imame didesnį
+  return parseFloat(s);
+}
+function normUnit(u) {
+  u = (u || '').toLowerCase().replace(/\s/g, '');
+  if (/^vnt/.test(u)) return 'vnt.';
+  if (/^v\.?š|^šaukšt(?!el)/.test(u)) return 'v. š.';
+  if (/^a\.?š|^šaukštel/.test(u)) return 'a. š.';
+  if (/^riek/.test(u)) return 'riekės';
+  if (/^skiltel/.test(u)) return 'skiltelės';
+  if (/^(stiklin|puodel)/.test(u)) return 'stikl.';
+  return u;
+}
+function parseIngredient(line) {
+  const raw = line.trim().replace(/^[•\-–*·]\s*/, '');
+  const note = (raw.match(/\(([^)]*)\)/) || [])[1] || '';
+  let s = raw.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  let name = s, qtyTxt = '';
+  const dash = s.split(/\s[–—-]\s/);
+  if (dash.length >= 2) { name = dash[0]; qtyTxt = dash.slice(1).join(' '); }
+  const NUM = '(\\d+(?:[.,]\\d+)?(?:\\s*[–-]\\s*\\d+(?:[.,]\\d+)?)?|\\d*\\s?[½¼¾⅓⅔])';
+  let qty = null, unit = '';
+  const m1 = qtyTxt.match(new RegExp('^' + NUM + '\\s*' + UNIT_RX + '?', 'i'));
+  if (m1) { qty = parseNum(m1[1]); unit = m1[2] || ''; }
+  else if (!qtyTxt) {
+    const m2 = s.match(new RegExp('^' + NUM + '\\s*' + UNIT_RX + '?\\s+(.+)$', 'i'));
+    if (m2 && !/%/.test(s.slice(0, m2[1].length + 3))) { qty = parseNum(m2[1]); unit = m2[2] || ''; name = m2[3]; }
+  }
+  unit = normUnit(unit);
+  if (unit === 'kg') { qty *= 1000; unit = 'g'; } else if (unit === 'l') { qty *= 1000; unit = 'ml'; } else if (unit === 'dl') { qty *= 100; unit = 'ml'; }
+  if (qty != null && !unit) unit = 'vnt.';
+  const toTaste = /pagal skonį|žiupsnel|šlakel|nebūtina|pasirinktinai|papuošimui/i.test(raw) || /^(verdantis |šiltas |šaltas )?vanduo\b/i.test(raw);
+  name = name.replace(/\s+/g, ' ').trim();
+  name = name.charAt(0).toUpperCase() + name.slice(1);
+  // Paprastas kamienas, kad „kiaušinis“ ir „kiaušiniai“ susijungtų
+  const stem = w => w.length > 4 ? w.replace(/(iai|iui|ių|ės|ys|is|as|us|os|ai|ų|ė|a|i|e)$/, '') : w;
+  const key = name.toLowerCase().replace(/[„“"]/g, '').split(/\s+/).map(stem).join(' ');
+  return { raw, name, key, qty: isFinite(qty) ? qty : null, unit, note, toTaste };
+}
+function fmtQty(q, unit) {
+  const lt = n => String(n).replace('.', ',');
+  if (unit === 'g' || unit === 'ml') { if (q >= 1000) return `${lt(+(q / 1000).toFixed(2))} ${unit === 'g' ? 'kg' : 'l'}`; return `${q >= 100 ? Math.round(q / 10) * 10 : Math.round(q)} ${unit}`; }
+  if (unit === 'vnt.') return `${Math.ceil(q - 0.05)} vnt.`;
+  return `${lt(+q.toFixed(1))} ${unit}`;
+}
+function combineIngredients(entries) {
+  // entries: [{ line, factor, recipe }]
+  const map = new Map();
+  for (const e of entries) {
+    const p = parseIngredient(e.line);
+    if (!p.name) continue;
+    const k = p.key + '|' + (p.qty != null ? p.unit : '');
+    const cur = map.get(k) || { name: p.name, unit: p.unit, qty: p.qty != null ? 0 : null, toTaste: p.toTaste, recipes: new Set(), raws: [] };
+    if (p.qty != null) cur.qty += p.qty * e.factor;
+    cur.toTaste = cur.toTaste && p.toTaste;
+    cur.recipes.add(e.recipe); cur.raws.push(p.raw);
+    map.set(k, cur);
+  }
+  return [...map.values()].map(x => ({ ...x, text: x.qty != null ? `${x.name} – ${fmtQty(x.qty, x.unit)}` : x.raws[0] }))
+    .sort((a, b) => (a.toTaste - b.toTaste) || a.name.localeCompare(b.name, 'lt'));
+}
+async function weekShoppingList(meals) {
+  const withR = meals.filter(m => m.recipes?.ingredients);
+  if (!withR.length) return toast('Šią savaitę nėra suplanuotų receptų su ingredientais');
+  const ppl = peopleCount();
+  const entries = withR.flatMap(m => {
+    const f = (m.servings || ppl) / (m.recipes.servings || ppl);
+    return m.recipes.ingredients.split('\n').map(s => s.trim()).filter(Boolean).map(line => ({ line, factor: f, recipe: m.recipes.title }));
+  });
+  const items = combineIngredients(entries);
+  const lists = await q(sb.from('lists').select('*').eq('family_id', fid()).order('created_at'));
+  const sel = h('select', {}, lists.map(l => h('option', { value: l.id }, l.name)), h('option', { value: '__new' }, '+ Naujas sąrašas…'));
+  if (!lists.length) sel.value = '__new';
+  const rows = items.map(it => {
+    const c = inp({ type: 'checkbox', checked: !it.toTaste });
+    const t = inp({ value: it.text, class: 'inp', style: 'padding:6px 8px;font-size:14px' });
+    return { c, t, el: h('div', { class: 'shop-row' + (it.toTaste ? ' taste' : '') }, c, h('div', { class: 'grow' }, t, h('div', { class: 'muted small' }, [...it.recipes].join(', ')))) };
+  });
+  const all = h('button', { type: 'button', class: 'btn ghost', onclick: () => { const on = !rows.every(x => x.c.checked); rows.forEach(x => x.c.checked = on); } }, 'Žymėti / nužymėti visus');
+  sheet(`🛒 Savaitės pirkiniai (${withR.length} pat.)`, [
+    h('p', { class: 'small muted' }, `Kiekiai perskaičiuoti ${ppl} valgytojams ir sujungti. Nužymėkite tai, ką jau turite namuose. Prieskoniai „pagal skonį“ nepažymėti.`),
+    field('Sąrašas', sel), all, h('div', { class: 'card', style: 'padding:4px 10px' }, rows.map(x => x.el))
+  ], {
+    saveText: 'Pridėti į sąrašą',
+    onSave: async () => {
+      const lines = rows.filter(x => x.c.checked).map(x => x.t.value.trim()).filter(Boolean);
+      if (!lines.length) { toast('Nieko nepažymėta'); return false; }
+      let lid = sel.value, lname = sel.selectedOptions[0]?.textContent;
+      if (lid === '__new') {
+        const n = prompt('Naujo sąrašo pavadinimas', 'Savaitės pirkiniai'); if (!n) return false;
+        const [l] = await q(sb.from('lists').insert({ family_id: fid(), name: n.trim(), kind: 'shopping' }).select()); lid = l.id; lname = l.name;
+      }
+      await q(sb.from('list_items').insert(lines.map(t => ({ family_id: fid(), list_id: lid, text: t }))));
+      sb.rpc('notify_list_update', { p_list: lid, p_added: lines, p_checked: [] }).then(() => { }, () => { });
+      toast(`✓ ${lines.length} prekių į „${lname}“`);
     }
   });
 }
