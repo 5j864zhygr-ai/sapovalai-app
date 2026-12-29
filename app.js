@@ -447,6 +447,7 @@ function eventForm(e, dateStr) {
   const times = h('div', { class: 'two' }, field('Nuo', t1), field('Iki', t2));
   const syncAll = () => { times.style.display = allDay.checked ? 'none' : ''; }; allDay.addEventListener('change', syncAll); syncAll();
   const who = memberChips(e?.member_ids || [S.user.id]);
+  const remind = memberChips(e?.remind_ids || e?.member_ids || S.members.map(m => m.user_id));
   const place = placePicker(e);
   const att = attachmentsEditor(e?.attachments);
   const notes = h('textarea', { placeholder: 'Pastabos' }, e?.notes || '');
@@ -454,7 +455,8 @@ function eventForm(e, dateStr) {
     field('Pavadinimas', title), field('Data', date),
     h('label', { class: 'field', style: 'display:flex;gap:8px;align-items:center' }, allDay, 'Visą dieną'),
     times,
-    h('span', { class: 'small muted' }, 'Kas dalyvauja'), who, place, att, field('Pastabos', notes)
+    h('span', { class: 'small muted' }, 'Kas dalyvauja'), who,
+    h('span', { class: 'small muted' }, '🔔 Kam priminti'), remind, place, att, field('Pastabos', notes)
   ], {
     onSave: async () => {
       if (!title.value.trim()) { toast('Įrašykite pavadinimą'); return false; }
@@ -462,7 +464,7 @@ function eventForm(e, dateStr) {
       const s = allDay.checked ? new Date(d + 'T00:00') : new Date(`${d}T${t1.value || '09:00'}`);
       const f = allDay.checked ? null : new Date(`${d}T${t2.value || t1.value}`);
       const pl = place.value();
-      const row = { family_id: fid(), title: title.value.trim(), starts_at: s.toISOString(), ends_at: f?.toISOString() || null, all_day: allDay.checked, member_ids: who.value(), location: pl.location, lat: pl.lat, lng: pl.lng, attachments: att.value(), notes: notes.value || null };
+      const row = { family_id: fid(), title: title.value.trim(), starts_at: s.toISOString(), ends_at: f?.toISOString() || null, all_day: allDay.checked, member_ids: who.value(), remind_ids: remind.value(), location: pl.location, lat: pl.lat, lng: pl.lng, attachments: att.value(), notes: notes.value || null };
       if (e) await q(sb.from('events').update(row).eq('id', e.id)); else await q(sb.from('events').insert(row));
       S.cal.sel = d; route();
     },
@@ -1329,6 +1331,8 @@ async function settingsView() {
       field('Šeimos pavadinimas', famName),
       h('button', { class: 'btn sec block', onclick: async () => { try { await q(sb.from('family_members').update({ display_name: name.value.trim() || S.me.display_name }).eq('family_id', fid()).eq('user_id', S.user.id)); await q(sb.from('families').update({ name: famName.value.trim() || fam.name }).eq('id', fid())); await loadMembers(); toast('Išsaugota'); } catch (x) { err(x); } } }, 'Išsaugoti')),
     await pushCard(),
+    await remindersCard(),
+    await tileColorCard(),
     await feedsCard(),
     await ticketsCard(),
     isIOS && !standalone && h('div', { class: 'card' }, h('h3', {}, 'Įsidiekite į iPhone'), h('p', { class: 'small' }, 'Safari apačioje paspauskite „Bendrinti“ (kvadratas su rodykle) → „Pridėti prie pradžios ekrano“ (Add to Home Screen).')),
@@ -1338,6 +1342,83 @@ async function settingsView() {
 }
 
 
+
+
+/* ---------- Priminimų nustatymai ir ikonų spalva ---------- */
+const TILE_COLORS = [['#ffa057', '#ff7a1f', 'Oranžinė'], ['#5ab0ff', '#1f7aff', 'Mėlyna'], ['#5fd38d', '#1fa85a', 'Žalia'], ['#b58cff', '#7a3fff', 'Violetinė'], ['#ff7aa8', '#e8336f', 'Rožinė'], ['#ff6b6b', '#d63a3a', 'Raudona'], ['#40d4c4', '#13a394', 'Turkio'], ['#8a97a8', '#556274', 'Pilka'], ['#ffd25a', '#f0a800', 'Geltona']];
+function applyTileColor(c) {
+  const t = TILE_COLORS.find(x => x[1] === c) || TILE_COLORS[0];
+  const r = document.documentElement.style;
+  r.setProperty('--tile1', t[0]); r.setProperty('--tile2', t[1]);
+  r.setProperty('--tileShadow', t[1] + '47');
+}
+try { applyTileColor(localStorage.getItem('tileColor')); } catch { }
+async function loadPrefs() {
+  try {
+    const [p] = await q(sb.from('reminder_prefs').select('*').eq('user_id', S.user.id));
+    S.prefs = p || { event_days: [1, 0], hour_before: true, bday_days: [7, 1, 0], ticket_days: [7, 3], send_hour: 8, tile_color: null };
+    if (S.prefs.tile_color) { applyTileColor(S.prefs.tile_color); try { localStorage.setItem('tileColor', S.prefs.tile_color); } catch { } }
+  } catch { S.prefs = null; }
+  return S.prefs;
+}
+async function savePrefs(patch) {
+  const row = { ...(S.prefs || {}), ...patch, user_id: S.user.id, updated_at: new Date().toISOString() };
+  delete row.created_at;
+  await q(sb.from('reminder_prefs').upsert(row));
+  S.prefs = row;
+}
+async function tileColorCard() {
+  const cur = S.prefs?.tile_color || (() => { try { return localStorage.getItem('tileColor'); } catch { return null; } })() || TILE_COLORS[0][1];
+  return h('div', { class: 'card' }, h('h3', {}, '🎨 Ikonų spalva'), h('p', { class: 'small muted' }, 'Pagrindinio ekrano plytelių spalva (tik jūsų telefonuose).'),
+    h('div', { class: 'swatches' }, TILE_COLORS.map(([a, b, n]) => h('button', {
+      type: 'button', class: 'swatch' + (b === cur ? ' on' : ''), title: n, style: `background:linear-gradient(160deg,${a},${b})`,
+      onclick: async () => { applyTileColor(b); try { localStorage.setItem('tileColor', b); } catch { } try { await savePrefs({ tile_color: b }); } catch (x) { err(x); } settingsView(); }
+    }, b === cur ? '✓' : ''))));
+}
+function dayChecks(sel, opts) {
+  const set = new Set(sel || []);
+  const box = h('div', { class: 'chips' }, opts.map(([d, label]) => {
+    const c = h('button', { type: 'button', class: 'chip' + (set.has(d) ? ' on' : ''), onclick: () => { set.has(d) ? set.delete(d) : set.add(d); c.classList.toggle('on'); } }, label);
+    return c;
+  }));
+  box.value = () => [...set].sort((a, b) => b - a);
+  return box;
+}
+async function remindersCard() {
+  const p = S.prefs || await loadPrefs();
+  if (!p) return null;
+  const summary = [
+    '📅 Įvykiai: ' + (p.event_days.length ? p.event_days.map(dLabel).join(', ') : '—') + (p.hour_before ? ', ~1 val. prieš' : ''),
+    '🎂 Gimtadieniai: ' + (p.bday_days.length ? p.bday_days.map(dLabel).join(', ') : '—'),
+    '🎟️ Bilietai: ' + (p.ticket_days.length ? p.ticket_days.map(dLabel).join(', ') : '—'),
+    `⏰ Siunčiama apie ${pad(p.send_hour)}:00`
+  ];
+  return h('div', { class: 'card' }, h('h3', {}, '🔔 Priminimai'), summary.map(s => h('div', { class: 'small', style: 'padding:2px 0' }, s)),
+    h('p', { class: 'small muted' }, 'Priminimai ateina tiems, kurie pažymėti įvykyje skiltyje „Kam priminti“.'),
+    h('button', { class: 'btn sec block', onclick: remindersForm }, 'Redaguoti priminimus'));
+}
+const dLabel = d => d === 0 ? 'tą dieną' : d === 1 ? 'prieš 1 d.' : `prieš ${d} d.`;
+function remindersForm() {
+  const p = S.prefs;
+  const ev = dayChecks(p.event_days, [[7, '7 d.'], [3, '3 d.'], [2, '2 d.'], [1, 'Rytoj'], [0, 'Tą dieną']]);
+  const hb = inp({ type: 'checkbox', checked: p.hour_before });
+  const bd = dayChecks(p.bday_days, [[14, '14 d.'], [7, '7 d.'], [3, '3 d.'], [1, 'Rytoj'], [0, 'Tą dieną']]);
+  const tk = dayChecks(p.ticket_days, [[14, '14 d.'], [7, '7 d.'], [3, '3 d.'], [1, 'Rytoj'], [0, 'Tą dieną']]);
+  const hour = h('select', {}, [...Array(17)].map((_, i) => i + 6).map(x => h('option', { value: x, selected: x === p.send_hour }, `${pad(x)}:00`)));
+  sheet('🔔 Mano priminimai', [
+    h('span', { class: 'small muted' }, '📅 Įvykiai – kada priminti'), ev,
+    h('label', { class: 'row', style: 'gap:10px;margin:6px 0 14px' }, hb, h('span', {}, 'Dar ~1 val. prieš įvykį (jei nurodytas laikas)')),
+    h('span', { class: 'small muted' }, '🎂 Gimtadieniai, vardadieniai, jubiliejai'), bd,
+    h('span', { class: 'small muted', style: 'display:block;margin-top:12px' }, '🎟️ Renginiai su bilietais (iš pašto)'), tk,
+    field('Dienos priminimų laikas', hour),
+    h('p', { class: 'small muted' }, 'Gimtadieniu laikomas įvykis, kurio pavadinime yra „gimtadienis“, „vardadienis“ arba „jubiliejus“. Nustatymai galioja tik jums – kiekvienas šeimos narys nusistato savo.')
+  ], {
+    onSave: async () => {
+      await savePrefs({ event_days: ev.value(), hour_before: hb.checked, bday_days: bd.value(), ticket_days: tk.value(), send_hour: +hour.value });
+      toast('Priminimai išsaugoti'); settingsView();
+    }
+  });
+}
 
 /* ---------- Prijungti kalendoriai (Google, iCloud ICS) ---------- */
 async function loadFeedNames() {
@@ -1536,6 +1617,7 @@ async function boot() {
   S.family = mem[0].families;
   await loadMembers();
   loadFeedNames();
+  loadPrefs();
   subscribe();
   route();
 }

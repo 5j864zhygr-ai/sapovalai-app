@@ -158,7 +158,7 @@ pre.txt{white-space:pre-wrap;font:inherit;margin:0}
 
 /* v5: pradžios ekranas */
 .tiles.big{gap:10px;margin-bottom:14px}
-.tiles.big .tile{background:linear-gradient(160deg,#ffa057,#ff7a1f);color:#fff;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px 4px;border-radius:22px;box-shadow:0 4px 12px rgba(255,122,31,.28);font-weight:600;font-size:14px}
+.tiles.big .tile{background:linear-gradient(160deg,var(--tile1,#ffa057),var(--tile2,#ff7a1f));color:#fff;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px 4px;border-radius:22px;box-shadow:0 4px 12px var(--tileShadow,rgba(255,122,31,.28));font-weight:600;font-size:14px}
 .tiles.big .tile .i{font-size:46px;margin:0;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.15))}
 .tiles.big .tile:active{transform:scale(.96)}
 .hlinks{display:flex;flex-direction:column;gap:8px}
@@ -204,3 +204,7 @@ pre.txt{white-space:pre-wrap;font:inherit;margin:0}
 .shop-row:last-child{border-bottom:0}
 .shop-row input[type=checkbox]{width:22px;height:22px;margin-top:6px;flex:none;accent-color:var(--pri)}
 .shop-row.taste .inp{color:var(--muted)}
+
+.swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.swatch{aspect-ratio:1/1;border:0;border-radius:16px;color:#fff;font-size:20px;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+.swatch.on{outline:3px solid var(--ink);outline-offset:2px}
