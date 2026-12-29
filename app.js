@@ -1333,6 +1333,7 @@ async function settingsView() {
     await pushCard(),
     await remindersCard(),
     await tileColorCard(),
+    await backgroundCard(),
     await feedsCard(),
     await ticketsCard(),
     isIOS && !standalone && h('div', { class: 'card' }, h('h3', {}, 'Įsidiekite į iPhone'), h('p', { class: 'small' }, 'Safari apačioje paspauskite „Bendrinti“ (kvadratas su rodykle) → „Pridėti prie pradžios ekrano“ (Add to Home Screen).')),
@@ -1358,6 +1359,7 @@ async function loadPrefs() {
     const [p] = await q(sb.from('reminder_prefs').select('*').eq('user_id', S.user.id));
     S.prefs = p || { event_days: [1, 0], hour_before: true, bday_days: [7, 1, 0], ticket_days: [7, 3], send_hour: 8, tile_color: null };
     if (S.prefs.tile_color) { applyTileColor(S.prefs.tile_color); try { localStorage.setItem('tileColor', S.prefs.tile_color); } catch { } }
+    syncBackground();
   } catch { S.prefs = null; }
   return S.prefs;
 }
@@ -1418,6 +1420,63 @@ function remindersForm() {
       toast('Priminimai išsaugoti'); settingsView();
     }
   });
+}
+
+/* ---------- Fonas: spalva arba nuotrauka ---------- */
+const BG_COLORS = [['', '', 'Numatyta'], ['#fff4ea', '#2a1e14', 'Persikinė'], ['#eaf3ff', '#121c2e', 'Melsva'], ['#eafaf0', '#11231a', 'Mėtinė'], ['#f3edff', '#1c1630', 'Levandų'], ['#ffeef4', '#2b1520', 'Rožinė'], ['#fffbe6', '#26220f', 'Vanilinė'], ['#eef0f3', '#16181d', 'Pilka'], ['#e6f7f6', '#0f2423', 'Jūros']];
+const isDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+function bgLayer() {
+  let el = document.getElementById('bglayer');
+  if (!el) { el = document.createElement('div'); el.id = 'bglayer'; document.body.prepend(el); }
+  return el;
+}
+function applyBackground(color, imgUrl) {
+  const r = document.documentElement.style;
+  const c = BG_COLORS.find(x => x[0] === color);
+  if (c && c[0]) r.setProperty('--bg', isDark() ? c[1] : c[0]); else r.removeProperty('--bg');
+  const el = bgLayer();
+  if (imgUrl) { el.style.backgroundImage = `url("${imgUrl}")`; document.body.classList.add('has-bgimg'); }
+  else { el.style.backgroundImage = ''; document.body.classList.remove('has-bgimg'); }
+}
+try { applyBackground(localStorage.getItem('bgColor') || '', localStorage.getItem('bgUrl') || ''); } catch { }
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { try { applyBackground(localStorage.getItem('bgColor') || '', localStorage.getItem('bgUrl') || ''); } catch { } });
+async function bgUrlFor(path) {
+  if (!path) return '';
+  try {
+    if (localStorage.getItem('bgPath') === path && localStorage.getItem('bgUrl')) return localStorage.getItem('bgUrl');
+    const { data } = await sb.storage.from('family').createSignedUrl(path, 60 * 60 * 24 * 365);
+    const u = data?.signedUrl || '';
+    localStorage.setItem('bgPath', path); localStorage.setItem('bgUrl', u);
+    return u;
+  } catch { return ''; }
+}
+async function syncBackground() {
+  const p = S.prefs; if (!p) return;
+  const url = await bgUrlFor(p.bg_path);
+  try { localStorage.setItem('bgColor', p.bg_color || ''); if (!p.bg_path) { localStorage.removeItem('bgUrl'); localStorage.removeItem('bgPath'); } } catch { }
+  applyBackground(p.bg_color || '', url);
+}
+async function backgroundCard() {
+  const p = S.prefs || {};
+  const cur = p.bg_color || '';
+  const thumb = p.bg_path ? await bgUrlFor(p.bg_path) : '';
+  return h('div', { class: 'card' }, h('h3', {}, '🖼️ Fonas'),
+    h('p', { class: 'small muted' }, 'Pasirinkite fono spalvą arba įkelkite savo nuotrauką.'),
+    h('div', { class: 'swatches' }, BG_COLORS.map(([l, d, n]) => h('button', {
+      type: 'button', class: 'swatch bg' + (!p.bg_path && l === cur ? ' on' : ''), title: n,
+      style: l ? `background:${isDark() ? d : l};color:var(--ink)` : 'background:var(--card);color:var(--ink);font-size:11px',
+      onclick: async () => { try { await savePrefs({ bg_color: l || null, bg_path: null }); await syncBackground(); } catch (x) { err(x); } settingsView(); }
+    }, !p.bg_path && l === cur ? '✓' : (l ? '' : 'Num.')))),
+    thumb && h('div', { class: 'bg-thumb', style: `background-image:url("${thumb}")` }, h('span', {}, '✓ Dabartinė nuotrauka')),
+    h('div', { class: 'two', style: 'margin-top:10px' },
+      h('button', { class: 'btn sec', onclick: async () => {
+        const [f] = await pickFiles(); if (!f) return;
+        const done = busy('Įkeliama nuotrauka…');
+        try { const path = await withTimeout(upload('backgrounds', f, true, 1600), 60000); await savePrefs({ bg_path: path }); await syncBackground(); toast('Fonas pakeistas'); }
+        catch (x) { err(x); } finally { done(); }
+        settingsView();
+      } }, '📷 Įkelti nuotrauką'),
+      p.bg_path ? h('button', { class: 'btn ghost', onclick: async () => { try { await savePrefs({ bg_path: null }); await syncBackground(); } catch (x) { err(x); } settingsView(); } }, 'Pašalinti nuotrauką') : h('span')));
 }
 
 /* ---------- Prijungti kalendoriai (Google, iCloud ICS) ---------- */
