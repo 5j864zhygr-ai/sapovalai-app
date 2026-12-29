@@ -498,7 +498,10 @@ function listForm(l) {
       else { const [n] = await q(sb.from('lists').insert({ family_id: fid(), name: name.value.trim(), kind }).select()); location.hash = '#/list/' + n.id; return; }
       route();
     },
-    onDelete: l && (async () => { await q(sb.from('lists').delete().eq('id', l.id)); location.hash = '#/lists'; })
+    onDelete: l && (async () => {
+      const its = await q(sb.from('list_items').select('photo_path').eq('list_id', l.id).not('photo_path', 'is', null));
+      await q(sb.from('lists').delete().eq('id', l.id)); dropListPhotos(its); location.hash = '#/lists';
+    })
   });
 }
 /* Pakeitimai kaupiami ir kitiems pranešama tik uždarius sąrašą */
@@ -509,6 +512,7 @@ function flushListSession() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushListSession(); });
 window.addEventListener('pagehide', flushListSession);
+const dropListPhotos = its => { const ps = (its || []).map(i => i.photo_path).filter(Boolean); if (ps.length) sb.storage.from('family').remove(ps).catch(() => { }); };
 async function listView(id) {
   if (S.listSess?.id !== id) { flushListSession(); S.listSess = { id, added: [], checked: [] }; }
   const sess = S.listSess;
@@ -517,26 +521,72 @@ async function listView(id) {
     q(sb.from('list_items').select('*').eq('list_id', id).order('done').order('created_at'))
   ]);
   if (!l) { location.hash = '#/lists'; return; }
-  const add = inp({ class: 'inp', placeholder: 'Pridėti į sąrašą' });
-  const doAdd = async () => { const t = add.value.trim(); if (!t) return; add.value = ''; await q(sb.from('list_items').insert({ family_id: fid(), list_id: id, text: t })); sess.added.push(t); listView(id).then(() => document.querySelector('.add-row .inp')?.focus()); };
+  const url = await signed(items.map(i => i.photo_path).filter(Boolean));
+  // Juodraštis (tekstas ir nuotrauka) laikomas sesijoje, kad nedingtų sąrašui atsinaujinus
+  const add = inp({ class: 'inp', placeholder: 'Pridėti į sąrašą', value: sess.draft || '' });
+  add.addEventListener('input', () => { sess.draft = add.value; });
+  const prev = h('div');
+  const setPhoto = f => {
+    if (sess.photoUrl) URL.revokeObjectURL(sess.photoUrl);
+    sess.photo = f; sess.photoUrl = f ? URL.createObjectURL(f) : null; drawPhoto();
+  };
+  const drawPhoto = () => {
+    add.placeholder = sess.photo ? 'Pavadinimas' : 'Pridėti į sąrašą';
+    prev.replaceChildren(...(sess.photo ? [h('div', { class: 'add-photo' }, h('img', { src: sess.photoUrl, alt: '' }),
+      h('span', { class: 'grow small muted' }, 'Įrašykite pavadinimą arba iškart spauskite „Pridėti“'),
+      h('button', { class: 'btn ghost', 'aria-label': 'Pašalinti nuotrauką', onclick: () => setPhoto(null) }, '✕'))] : []));
+  };
+  drawPhoto();
+  const addBtn = h('button', { class: 'btn', onclick: () => doAdd() }, 'Pridėti');
+  const doAdd = async () => {
+    const t = add.value.trim(), photo = sess.photo; if ((!t && !photo) || sess.busy) return;
+    sess.busy = true; addBtn.disabled = true; let path = null;
+    try {
+      if (photo) { addBtn.textContent = 'Įkeliama…'; path = await withTimeout(upload('lists', photo, true, 1200), 60000, 'nuotrauka neįkelta, bandykite dar kartą'); }
+      await q(sb.from('list_items').insert({ family_id: fid(), list_id: id, text: t, photo_path: path }));
+    } catch (x) { if (path) dropListPhotos([{ photo_path: path }]); err(x); return; } finally { sess.busy = false; addBtn.disabled = false; addBtn.textContent = 'Pridėti'; }
+    add.value = ''; sess.draft = ''; setPhoto(null);
+    sess.added.push(t || '📷 nuotrauka');
+    if (location.hash === '#/list/' + id) listView(id).then(() => { if (!photo) document.querySelector('.add-row .inp')?.focus(); });
+  };
   add.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
   const open = items.filter(i => !i.done), done = items.filter(i => i.done);
   const row = i => h('div', { class: 'row' + (i.done ? ' done' : '') },
     h('button', { class: 'check' + (i.done ? ' on' : ''), onclick: async () => { await q(sb.from('list_items').update({ done: !i.done }).eq('id', i.id)); if (!i.done) sess.checked.push(i.text); else sess.checked = sess.checked.filter(x => x !== i.text); listView(id); } }, i.done ? '✓' : ''),
-    h('div', { class: 'grow', onclick: () => itemForm(i) }, h('div', { class: 't' }, i.text)));
+    i.photo_path && h('img', { class: 'li-photo', src: url(i.photo_path), alt: i.text || 'Nuotrauka', loading: 'lazy', onclick: () => viewer(url(i.photo_path)) }),
+    h('div', { class: 'grow', onclick: () => itemForm(i) }, h('div', { class: 't' + (i.text ? '' : ' muted') }, i.text || 'Nuotrauka')));
   layout(l.name, [
-    h('div', { class: 'add-row' }, add, h('button', { class: 'btn', onclick: doAdd }, 'Pridėti')),
+    h('div', { class: 'add-row' }, add,
+      h('button', { class: 'btn sec cam', 'aria-label': 'Pridėti nuotrauką', onclick: async () => { const [f] = await pickFiles(); if (f) setPhoto(f); } }, '📷'), addBtn),
+    prev,
     h('div', { class: 'card' }, open.length ? open.map(row) : h('div', { class: 'muted small' }, 'Sąrašas tuščias')),
     done.length > 0 && h('div', { class: 'card' }, h('h3', {}, `Pažymėta (${done.length})`), done.map(row),
-      h('button', { class: 'btn ghost', onclick: async () => { await q(sb.from('list_items').delete().eq('list_id', id).eq('done', true)); listView(id); } }, 'Išvalyti pažymėtus')),
+      h('button', { class: 'btn ghost', onclick: async () => { try { dropListPhotos(await q(sb.from('list_items').delete().eq('list_id', id).eq('done', true).select('photo_path'))); listView(id); } catch (x) { err(x); } } }, 'Išvalyti pažymėtus')),
     h('button', { class: 'btn ghost', onclick: () => listForm(l) }, 'Sąrašo nustatymai')
   ], { back: true });
 }
-function itemForm(i) {
+async function itemForm(i) {
+  const url = await signed([i.photo_path].filter(Boolean));
   const text = inp({ value: i.text });
-  sheet('Sąrašo įrašas', [field('Tekstas', text)], {
-    onSave: async () => { await q(sb.from('list_items').update({ text: text.value.trim() || i.text }).eq('id', i.id)); route(); },
-    onDelete: async () => { await q(sb.from('list_items').delete().eq('id', i.id)); route(); }
+  let photo = null, keep = i.photo_path;
+  const box = h('div', { class: 'recipe-prev' });
+  const draw = () => {
+    const src = photo ? URL.createObjectURL(photo) : keep ? url(keep) : null;
+    box.replaceChildren(...[src && h('img', { src, alt: '' }), h('div', { class: 'chips' },
+      h('button', { type: 'button', class: 'chip', onclick: async () => { const [f] = await pickFiles(); if (f) { photo = f; draw(); } } }, src ? '📷 Keisti nuotrauką' : '📷 Pridėti nuotrauką'),
+      src && h('button', { type: 'button', class: 'chip', onclick: () => { photo = null; keep = null; draw(); } }, 'Pašalinti nuotrauką'))].filter(Boolean));
+  };
+  draw();
+  sheet('Sąrašo įrašas', [box, field('Pavadinimas', text)], {
+    onSave: async () => {
+      const t = text.value.trim();
+      if (!t && !photo && !keep) { toast('Įrašykite pavadinimą arba pridėkite nuotrauką'); return false; }
+      const path = photo ? await withTimeout(upload('lists', photo, true, 1200), 60000, 'nuotrauka neįkelta, bandykite dar kartą') : keep;
+      await q(sb.from('list_items').update({ text: t, photo_path: path }).eq('id', i.id));
+      if (i.photo_path && i.photo_path !== path) dropListPhotos([i]);
+      route();
+    },
+    onDelete: async () => { await q(sb.from('list_items').delete().eq('id', i.id)); dropListPhotos([i]); route(); }
   });
 }
 
@@ -807,30 +857,34 @@ function docEdit(d, names) {
 }
 
 /* ---------- Receptai ---------- */
-const MEAL_TYPES = ['Pusryčiai', 'Priešpiečiai', 'Pietūs', 'Vakarienė', 'Užkandžiai', 'Desertai'];
-const RECIPE_CATS = ['Sriubos', 'Troškiniai', 'Kepsniai', 'Mėsos patiekalai', 'Paukštiena', 'Žuvis', 'Makaronai', 'Salotos', 'Daržovių patiekalai', 'Košės', 'Blynai', 'Kepiniai', 'Desertai', 'Padažai', 'Gėrimai', 'Kita'];
-const CAT_ICON = { 'Sriubos': '🍲', 'Troškiniai': '🥘', 'Kepsniai': '🥩', 'Mėsos patiekalai': '🍖', 'Paukštiena': '🍗', 'Žuvis': '🐟', 'Makaronai': '🍝', 'Salotos': '🥗', 'Daržovių patiekalai': '🥦', 'Košės': '🥣', 'Blynai': '🥞', 'Kepiniai': '🥐', 'Desertai': '🍰', 'Padažai': '🫙', 'Gėrimai': '🥤', 'Kita': '🍽️' };
-let recipeMeal = 'Visi';
+const MEAL_TYPES = ['Pusryčiai', 'Priešpiečiai', 'Pietūs', 'Vakarienė', 'Užkandžiai', 'Desertai', 'Kokteiliai'];
+const COCKTAIL_CATS = ['Alkoholiniai kokteiliai', 'Nealkoholiniai kokteiliai'];
+const RECIPE_CATS = ['Sriubos', 'Troškiniai', 'Kepsniai', 'Mėsos patiekalai', 'Paukštiena', 'Žuvis', 'Makaronai', 'Salotos', 'Daržovių patiekalai', 'Košės', 'Blynai', 'Kepiniai', 'Desertai', 'Padažai', 'Gėrimai', ...COCKTAIL_CATS, 'Kita'];
+const CAT_ICON = { 'Sriubos': '🍲', 'Troškiniai': '🥘', 'Kepsniai': '🥩', 'Mėsos patiekalai': '🍖', 'Paukštiena': '🍗', 'Žuvis': '🐟', 'Makaronai': '🍝', 'Salotos': '🥗', 'Daržovių patiekalai': '🥦', 'Košės': '🥣', 'Blynai': '🥞', 'Kepiniai': '🥐', 'Desertai': '🍰', 'Padažai': '🫙', 'Gėrimai': '🥤', 'Alkoholiniai kokteiliai': '🍹', 'Nealkoholiniai kokteiliai': '🧃', 'Kita': '🍽️' };
+let recipeMeal = 'Visi', cocktailCat = 'Visi';
 const recipeImg = (r, url) => r.photo_path ? url(r.photo_path) : r.image_url || null;
 async function recipesView() {
   const rs = await q(sb.from('recipes').select('*').eq('family_id', fid()).order('title'));
   const url = await signed(rs.map(r => r.photo_path).filter(Boolean));
   const search = inp({ class: 'inp', placeholder: '🔍 Ieškoti recepto ar ingrediento', style: 'margin-bottom:10px' });
   const chips = h('div', { class: 'chips scroll' });
+  const sub = h('div', { class: 'seg' });
   const box = h('div');
   const draw = () => {
-    chips.replaceChildren(...['Visi', ...MEAL_TYPES].map(m => h('button', { class: 'chip' + (m === recipeMeal ? ' on' : ''), onclick: () => { recipeMeal = m; draw(); } }, m)));
+    chips.replaceChildren(...['Visi', 'Kokteiliai', ...MEAL_TYPES.filter(m => m !== 'Kokteiliai')].map(m => h('button', { class: 'chip' + (m === recipeMeal ? ' on' : ''), onclick: () => { recipeMeal = m; draw(); } }, m === 'Kokteiliai' ? '🍹 ' + m : m)));
+    const bar = recipeMeal === 'Kokteiliai'; sub.hidden = !bar;
+    sub.replaceChildren(...[['Visi', 'Visi'], [COCKTAIL_CATS[0], 'Alkoholiniai'], [COCKTAIL_CATS[1], 'Nealkoholiniai']].map(([c, l]) => h('button', { class: c === cocktailCat ? 'on' : '', onclick: () => { cocktailCat = c; draw(); } }, l)));
     const s = search.value.toLowerCase();
-    const f = rs.filter(r => (recipeMeal === 'Visi' || r.meal_type === recipeMeal) && (!s || [r.title, r.tags, r.ingredients, r.category].join(' ').toLowerCase().includes(s)));
+    const f = rs.filter(r => (recipeMeal === 'Visi' || r.meal_type === recipeMeal) && (!bar || cocktailCat === 'Visi' || r.category === cocktailCat) && (!s || [r.title, r.tags, r.ingredients, r.category].join(' ').toLowerCase().includes(s)));
     const groups = {}; f.forEach(r => (groups[r.category || 'Kita'] ||= []).push(r));
     const order = Object.keys(groups).sort((x, y) => RECIPE_CATS.indexOf(x) - RECIPE_CATS.indexOf(y));
     box.replaceChildren(...(f.length ? order.map(g => h('div', { class: 'card' }, h('h3', {}, `${CAT_ICON[g] || '🍽️'} ${g} (${groups[g].length})`), groups[g].map(r => h('a', { class: 'row', href: '#/recipe/' + r.id, style: 'text-decoration:none;color:inherit' },
       recipeImg(r, url) ? h('img', { src: recipeImg(r, url), style: 'width:56px;height:56px;border-radius:12px;object-fit:cover', referrerpolicy: 'no-referrer' }) : h('span', { style: 'font-size:30px;width:56px;text-align:center' }, CAT_ICON[r.category] || '🍲'),
       h('div', { class: 'grow' }, h('div', { class: 't' }, r.title), h('div', { class: 's' }, [r.meal_type, r.minutes && '⏱ ' + r.minutes + ' min.', r.servings && r.servings + ' porc.'].filter(Boolean).join(' · ')))))))
-      : [h('div', { class: 'empty' }, rs.length ? 'Nieko nerasta' : 'Receptų dar nėra. Spauskite +, kad įkeltumėte iš nuorodos, nuotraukos arba įrašytumėte ranka.')]));
+      : [h('div', { class: 'empty' }, bar && !s ? 'Kokteilių čia dar nėra. Spauskite +, kad pridėtumėte.' : rs.length ? 'Nieko nerasta' : 'Receptų dar nėra. Spauskite +, kad įkeltumėte iš nuorodos, nuotraukos arba įrašytumėte ranka.')]));
   };
   search.addEventListener('input', draw); draw();
-  layout('Receptai', [search, chips, box], { back: true, fab: newRecipeMenu });
+  layout('Receptai', [search, chips, sub, box], { back: true, fab: newRecipeMenu });
 }
 function newRecipeMenu() {
   const close = sheet('Naujas receptas', [
@@ -956,10 +1010,18 @@ async function ingredientsToList(ingr, title) {
   });
 }
 function recipeForm(r, draft) {
-  const v = r || draft || {};
+  const v = { ...(r || draft || {}) };
+  // Kuriant iš „Kokteiliai“ skilties – valgis ir grupė parenkami iš karto
+  if (!r && location.hash.startsWith('#/recipes') && recipeMeal === 'Kokteiliai') {
+    v.meal_type = 'Kokteiliai';
+    if (!COCKTAIL_CATS.includes(v.category)) v.category = cocktailCat === 'Visi' ? null : cocktailCat;
+  }
   const title = inp({ value: v.title || '' }), minutes = inp({ type: 'number', inputmode: 'numeric', value: v.minutes || '' }), servings = inp({ type: 'number', inputmode: 'numeric', value: v.servings || '' });
   const meal = h('select', {}, h('option', { value: '' }, '— pasirinkite —'), MEAL_TYPES.map(m => h('option', { selected: m === v.meal_type }, m)));
-  const cat = h('select', {}, h('option', { value: '' }, '— pasirinkite —'), RECIPE_CATS.map(c => h('option', { selected: c === v.category }, c)));
+  const cat = h('select');
+  const drawCats = cur => cat.replaceChildren(h('option', { value: '' }, '— pasirinkite —'),
+    ...RECIPE_CATS.filter(c => COCKTAIL_CATS.includes(c) === (meal.value === 'Kokteiliai')).map(c => h('option', { selected: c === cur }, c)));
+  drawCats(v.category); meal.addEventListener('change', () => drawCats(cat.value));
   const tags = inp({ value: v.tags || '', placeholder: 'pvz. greita, vaikams' });
   const ingr = h('textarea', { placeholder: 'Kiekvienas ingredientas naujoje eilutėje', style: 'min-height:140px' }, v.ingredients || '');
   const steps = h('textarea', { placeholder: 'Gaminimo eiga', style: 'min-height:160px' }, v.steps || '');

@@ -217,3 +217,12 @@ body.has-bgimg .card{background:color-mix(in srgb,var(--card) 92%,transparent);b
 .swatch.bg{box-shadow:inset 0 0 0 1px var(--line)}
 .bg-thumb{margin-top:10px;height:110px;border-radius:14px;background-size:cover;background-position:center;display:flex;align-items:flex-end;padding:8px}
 .bg-thumb span{background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:3px 8px;border-radius:999px}
+/* Pirkinių nuotraukos */
+.add-row .btn{flex:none}
+.add-row .inp{min-width:0}
+.btn.cam{padding-left:12px;padding-right:12px;font-size:19px;line-height:1}
+.add-photo{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:var(--r);padding:10px;margin:0 0 12px}
+.add-photo .grow{flex:1;min-width:0}
+.add-photo img,.li-photo{width:56px;height:56px;border-radius:12px;object-fit:cover;flex:none}
+.row.done .li-photo{opacity:.5}
+.seg[hidden]{display:none}
