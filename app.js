@@ -156,9 +156,12 @@ function layout(title, content, { back, fab, activeTab } = {}) {
 }
 
 /* ---------- Prisijungimas ---------- */
+// Nariai be el. pašto jungiasi vardu: „Andreja Šapovalaitė“ -> andreja.sapovalaite@nariai.sapovalai.app
+const nameToEmail = n => n.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '') + '@nariai.sapovalai.app';
+const loginEmail = v => v.includes('@') ? v.trim() : nameToEmail(v);
 function authView(mode = 'login') {
   const remembered = store.get('remember') !== '0';
-  const email = inp({ type: 'email', name: 'email', id: 'login-email', autocomplete: 'username email', autocapitalize: 'off', placeholder: 'vardas@pastas.lt', value: remembered ? (store.get('rememberEmail') || '') : '' });
+  const email = inp({ type: mode === 'login' ? 'text' : 'email', name: 'email', id: 'login-email', autocomplete: 'username email', autocapitalize: mode === 'login' ? 'words' : 'off', placeholder: mode === 'login' ? 'el. paštas arba Vardas Pavardė' : 'vardas@pastas.lt', value: remembered ? (store.get('rememberEmail') || '') : '' });
   const pass = inp({ type: 'password', name: 'password', id: 'login-password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', placeholder: 'mažiausiai 6 simboliai' });
   const remember = inp({ type: 'checkbox', checked: remembered });
   const saveRemember = () => {
@@ -170,7 +173,7 @@ function authView(mode = 'login') {
     try {
       if (mode === 'login') {
         saveRemember();
-        await q(sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value }));
+        await q(sb.auth.signInWithPassword({ email: loginEmail(email.value), password: pass.value }));
       } else {
         const data = await q(sb.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: location.origin + location.pathname } }));
         if (!data.session) { toast('Patikrinkite el. paštą ir patvirtinkite paskyrą, tada prisijunkite.'); authView('login'); }
@@ -181,8 +184,8 @@ function authView(mode = 'login') {
     h('img', { class: 'logo', src: 'icons/icon-192.png', alt: '' }),
     h('h1', {}, CFG.APP_NAME), h('p', { class: 'muted' }, 'Šeimos kalendorius, sąrašai, pokalbiai ir daugiau'),
     h('form', { class: 'card', onsubmit: go, method: 'post', action: '#', autocomplete: 'on' },
-      field('El. paštas', email), field('Slaptažodis', pass),
-      mode === 'login' && h('label', { class: 'remember' }, remember, h('span', {}, 'Prisiminti el. paštą', h('small', {}, 'Prisijungus liksite prisijungę, kol patys neatsijungsite'))),
+      field(mode === 'login' ? 'El. paštas arba vardas ir pavardė' : 'El. paštas', email), field('Slaptažodis', pass),
+      mode === 'login' && h('label', { class: 'remember' }, remember, h('span', {}, 'Prisiminti prisijungimo vardą', h('small', {}, 'Prisijungus liksite prisijungę, kol patys neatsijungsite'))),
       h('button', { class: 'btn block', type: 'submit' }, mode === 'login' ? 'Prisijungti' : 'Susikurti paskyrą')),
     mode === 'login' && h('p', {}, h('button', { class: 'btn ghost', onclick: () => forgotView(email.value.trim()) }, 'Pamiršote slaptažodį?')),
     h('p', {}, h('button', { class: 'btn ghost', onclick: () => authView(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? 'Neturite paskyros? Registruokitės' : 'Jau turite paskyrą? Prisijunkite'))
@@ -1387,7 +1390,9 @@ async function settingsView() {
     h('div', { class: 'card' }, h('h3', {}, 'Pakvieskite šeimos narius'), h('div', { class: 'code' }, fam.invite_code),
       h('p', { class: 'small muted' }, 'Šeimos narys atsidaro programėlę, užsiregistruoja ir įveda šį kodą.'),
       h('button', { class: 'btn block', onclick: async () => { try { if (navigator.share) await navigator.share({ text: shareText }); else { await navigator.clipboard.writeText(shareText); toast('Nukopijuota'); } } catch { } } }, 'Siųsti pakvietimą')),
-    h('div', { class: 'card' }, h('h3', {}, 'Nariai'), S.members.map(m => h('div', { class: 'row' }, avatar(m), h('div', { class: 'grow' }, h('div', { class: 't' }, m.display_name), h('div', { class: 's' }, m.role === 'admin' ? 'administratorius' : 'narys'))))),
+    h('div', { class: 'card' }, h('h3', {}, 'Nariai'), S.members.map(m => h('div', { class: 'row' }, avatar(m), h('div', { class: 'grow' }, h('div', { class: 't' }, m.display_name), h('div', { class: 's' }, m.role === 'admin' ? 'administratorius' : 'narys')),
+        S.me?.role === 'admin' && m.user_id !== S.user.id && h('button', { class: 'btn ghost', title: 'Keisti slaptažodį', onclick: () => memberPasswordForm(m) }, '🔑'))),
+      S.me?.role === 'admin' && h('button', { class: 'btn sec block', style: 'margin-top:8px', onclick: addMemberForm }, '➕ Pridėti narį be el. pašto')),
     h('div', { class: 'card' }, h('h3', {}, 'Mano profilis'), field('Mano vardas', name),
       h('div', { class: 'chips' }, COLORS.map(c => h('button', { class: 'chip', style: `background:${c};border-color:${c};width:30px;height:30px;padding:0;${c === S.me?.color ? 'outline:3px solid var(--ink)' : ''}`, onclick: async () => { await q(sb.from('family_members').update({ color: c }).eq('family_id', fid()).eq('user_id', S.user.id)); await loadMembers(); settingsView(); } }))),
       field('Šeimos pavadinimas', famName),
@@ -1406,6 +1411,38 @@ async function settingsView() {
 
 
 
+
+/* ---------- Narys be el. pašto (prisijungimas vardu) ---------- */
+async function callMember(body) {
+  const { data, error } = await sb.functions.invoke('member', { body: { family_id: fid(), ...body } });
+  if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch { } throw new Error(m); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+function addMemberForm() {
+  const name = inp({ placeholder: 'pvz. Andreja Šapovalaitė', autocapitalize: 'words' });
+  const pass = inp({ type: 'password', autocomplete: 'new-password', placeholder: 'bent 6 simboliai' });
+  sheet('➕ Narys be el. pašto', [
+    h('p', { class: 'small muted' }, 'Tinka vaikams ar tiems, kas neturi el. pašto. Narys prisijungs įvesdamas vardą ir pavardę bei slaptažodį.'),
+    field('Vardas ir pavardė', name), field('Slaptažodis', pass)
+  ], {
+    saveText: 'Sukurti',
+    onSave: async () => {
+      try {
+        const r = await callMember({ mode: 'create', name: name.value, password: pass.value });
+        await loadMembers();
+        setTimeout(() => sheet('✓ Narys sukurtas', [h('p', {}, 'Prisijungimui programėlėje:'), h('div', { class: 'card' }, h('div', { class: 'small muted' }, 'El. paštas arba vardas ir pavardė'), h('b', {}, r.login), h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Slaptažodis'), h('b', {}, 'tas, kurį ką tik įvedėte')),
+          h('button', { class: 'btn block', onclick: async () => { const t = `Prisijunk prie šeimos programėlės: ${location.origin + location.pathname}\nVardas: ${r.login}\nSlaptažodį pasakysiu atskirai.`; try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Nukopijuota'); } } catch { } } }, 'Siųsti prisijungimo nuorodą')], { saveText: 'Gerai', onSave: () => settingsView() }), 50);
+      } catch (x) { toast(x.message); return false; }
+    }
+  });
+}
+function memberPasswordForm(m) {
+  const pass = inp({ type: 'password', autocomplete: 'new-password', placeholder: 'bent 6 simboliai' });
+  sheet(`🔑 Naujas slaptažodis: ${m.display_name}`, [field('Naujas slaptažodis', pass)], {
+    onSave: async () => { try { await callMember({ mode: 'password', user_id: m.user_id, password: pass.value }); toast('Slaptažodis pakeistas'); } catch (x) { toast(x.message); return false; } }
+  });
+}
 
 /* ---------- Priminimų nustatymai ir ikonų spalva ---------- */
 const TILE_COLORS = [['#ffa057', '#ff7a1f', 'Oranžinė'], ['#5ab0ff', '#1f7aff', 'Mėlyna'], ['#5fd38d', '#1fa85a', 'Žalia'], ['#b58cff', '#7a3fff', 'Violetinė'], ['#ff7aa8', '#e8336f', 'Rožinė'], ['#ff6b6b', '#d63a3a', 'Raudona'], ['#40d4c4', '#13a394', 'Turkio'], ['#8a97a8', '#556274', 'Pilka'], ['#ffd25a', '#f0a800', 'Geltona']];
