@@ -870,10 +870,11 @@ function recipeMatcher(text) {
   });
   return r => { if (!words.length) return true; const t = recipeHay(r); return words.every(([w, st]) => t.includes(w) || (st && t.includes(st))); };
 }
-const MEAL_TYPES = ['Pusryčiai', 'Priešpiečiai', 'Pietūs', 'Vakarienė', 'Užkandžiai', 'Desertai', 'Kokteiliai'];
+const MEAL_TYPES = ['Pusryčiai', 'Priešpiečiai', 'Pietūs', 'Vakarienė', 'Garnyrai', 'Užkandžiai', 'Desertai', 'Kokteiliai'];
 const COCKTAIL_CATS = ['Alkoholiniai kokteiliai', 'Nealkoholiniai kokteiliai'];
-const RECIPE_CATS = ['Sriubos', 'Troškiniai', 'Kepsniai', 'Mėsos patiekalai', 'Paukštiena', 'Žuvis', 'Makaronai', 'Salotos', 'Daržovių patiekalai', 'Košės', 'Blynai', 'Kepiniai', 'Desertai', 'Padažai', 'Gėrimai', ...COCKTAIL_CATS, 'Kita'];
-const CAT_ICON = { 'Sriubos': '🍲', 'Troškiniai': '🥘', 'Kepsniai': '🥩', 'Mėsos patiekalai': '🍖', 'Paukštiena': '🍗', 'Žuvis': '🐟', 'Makaronai': '🍝', 'Salotos': '🥗', 'Daržovių patiekalai': '🥦', 'Košės': '🥣', 'Blynai': '🥞', 'Kepiniai': '🥐', 'Desertai': '🍰', 'Padažai': '🫙', 'Gėrimai': '🥤', 'Alkoholiniai kokteiliai': '🍹', 'Nealkoholiniai kokteiliai': '🧃', 'Kita': '🍽️' };
+const GARNISH_CATS = ['Bulvių garnyrai', 'Daržovių garnyrai', 'Kruopos ir ryžiai'];
+const RECIPE_CATS = ['Sriubos', 'Troškiniai', 'Kepsniai', 'Mėsos patiekalai', 'Paukštiena', 'Žuvis', 'Makaronai', 'Salotos', 'Daržovių patiekalai', 'Košės', 'Blynai', 'Kepiniai', 'Desertai', 'Padažai', 'Gėrimai', ...GARNISH_CATS, ...COCKTAIL_CATS, 'Kita'];
+const CAT_ICON = { 'Bulvių garnyrai': '🥔', 'Daržovių garnyrai': '🥕', 'Kruopos ir ryžiai': '🍚', 'Sriubos': '🍲', 'Troškiniai': '🥘', 'Kepsniai': '🥩', 'Mėsos patiekalai': '🍖', 'Paukštiena': '🍗', 'Žuvis': '🐟', 'Makaronai': '🍝', 'Salotos': '🥗', 'Daržovių patiekalai': '🥦', 'Košės': '🥣', 'Blynai': '🥞', 'Kepiniai': '🥐', 'Desertai': '🍰', 'Padažai': '🫙', 'Gėrimai': '🥤', 'Alkoholiniai kokteiliai': '🍹', 'Nealkoholiniai kokteiliai': '🧃', 'Kita': '🍽️' };
 let recipeMeal = 'Visi', cocktailCat = 'Visi';
 const recipeImg = (r, url) => r.photo_path ? url(r.photo_path) : r.image_url || null;
 async function recipesView() {
