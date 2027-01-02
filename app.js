@@ -860,6 +860,16 @@ function docEdit(d, names) {
 }
 
 /* ---------- Receptai ---------- */
+// Paieška be lietuviškų raidžių: „vistiena“ randa ir „Vištienos filė“. Visi įrašyti žodžiai turi tikti, tvarka nesvarbi.
+const foldLt = t => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const recipeHay = r => ' ' + foldLt([r.title, r.tags, r.ingredients, r.category, r.meal_type].filter(Boolean).join(' ')).replace(/[^\p{L}\p{N}]+/gu, ' ');
+function recipeMatcher(text) {
+  const words = foldLt(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w => {
+    const st = w.replace(/[aeiouys]+$/, ''); // žodžio šaknis be galūnės
+    return [w, w.length >= 4 && st.length >= 3 ? ' ' + st : null];
+  });
+  return r => { if (!words.length) return true; const t = recipeHay(r); return words.every(([w, st]) => t.includes(w) || (st && t.includes(st))); };
+}
 const MEAL_TYPES = ['Pusryčiai', 'Priešpiečiai', 'Pietūs', 'Vakarienė', 'Užkandžiai', 'Desertai', 'Kokteiliai'];
 const COCKTAIL_CATS = ['Alkoholiniai kokteiliai', 'Nealkoholiniai kokteiliai'];
 const RECIPE_CATS = ['Sriubos', 'Troškiniai', 'Kepsniai', 'Mėsos patiekalai', 'Paukštiena', 'Žuvis', 'Makaronai', 'Salotos', 'Daržovių patiekalai', 'Košės', 'Blynai', 'Kepiniai', 'Desertai', 'Padažai', 'Gėrimai', ...COCKTAIL_CATS, 'Kita'];
@@ -877,11 +887,13 @@ async function recipesView() {
     chips.replaceChildren(...['Visi', 'Kokteiliai', ...MEAL_TYPES.filter(m => m !== 'Kokteiliai')].map(m => h('button', { class: 'chip' + (m === recipeMeal ? ' on' : ''), onclick: () => { recipeMeal = m; draw(); } }, m === 'Kokteiliai' ? '🍹 ' + m : m)));
     const bar = recipeMeal === 'Kokteiliai'; sub.hidden = !bar;
     sub.replaceChildren(...[['Visi', 'Visi'], [COCKTAIL_CATS[0], 'Alkoholiniai'], [COCKTAIL_CATS[1], 'Nealkoholiniai']].map(([c, l]) => h('button', { class: c === cocktailCat ? 'on' : '', onclick: () => { cocktailCat = c; draw(); } }, l)));
-    const s = search.value.toLowerCase();
-    const f = rs.filter(r => (recipeMeal === 'Visi' || r.meal_type === recipeMeal) && (!bar || cocktailCat === 'Visi' || r.category === cocktailCat) && (!s || [r.title, r.tags, r.ingredients, r.category].join(' ').toLowerCase().includes(s)));
+    const s = search.value.trim();
+    const found = rs.filter(recipeMatcher(s));
+    let f = found.filter(r => (recipeMeal === 'Visi' || r.meal_type === recipeMeal) && (!bar || cocktailCat === 'Visi' || r.category === cocktailCat));
+    const wide = s && !f.length && found.length; if (wide) f = found; // pasirinktoje skiltyje nėra – rodome iš visų
     const groups = {}; f.forEach(r => (groups[r.category || 'Kita'] ||= []).push(r));
     const order = Object.keys(groups).sort((x, y) => RECIPE_CATS.indexOf(x) - RECIPE_CATS.indexOf(y));
-    box.replaceChildren(...(f.length ? order.map(g => h('div', { class: 'card' }, h('h3', {}, `${CAT_ICON[g] || '🍽️'} ${g} (${groups[g].length})`), groups[g].map(r => h('a', { class: 'row', href: '#/recipe/' + r.id, style: 'text-decoration:none;color:inherit' },
+    box.replaceChildren(...(wide ? [h('div', { class: 'empty', style: 'padding:8px' }, `Skiltyje „${recipeMeal}“ nerasta – rodoma iš visų receptų`)] : []), ...(f.length ? order.map(g => h('div', { class: 'card' }, h('h3', {}, `${CAT_ICON[g] || '🍽️'} ${g} (${groups[g].length})`), groups[g].map(r => h('a', { class: 'row', href: '#/recipe/' + r.id, style: 'text-decoration:none;color:inherit' },
       recipeImg(r, url) ? h('img', { src: recipeImg(r, url), style: 'width:56px;height:56px;border-radius:12px;object-fit:cover', referrerpolicy: 'no-referrer' }) : h('span', { style: 'font-size:30px;width:56px;text-align:center' }, CAT_ICON[r.category] || '🍲'),
       h('div', { class: 'grow' }, h('div', { class: 't' }, r.title), h('div', { class: 's' }, [r.meal_type, r.minutes && '⏱ ' + r.minutes + ' min.', r.servings && r.servings + ' porc.'].filter(Boolean).join(' · ')))))))
       : [h('div', { class: 'empty' }, bar && !s ? 'Kokteilių čia dar nėra. Spauskite +, kad pridėtumėte.' : rs.length ? 'Nieko nerasta' : 'Receptų dar nėra. Spauskite +, kad įkeltumėte iš nuorodos, nuotraukos arba įrašytumėte ranka.')]));
@@ -1184,9 +1196,9 @@ async function mealForm(m, dateStr, recipeId) {
   const sel = h('div', { class: 'rsel' });
   const drawSel = () => sel.replaceChildren(chosen ? h('div', { class: 'row' }, h('b', { class: 'grow' }, '✓ ' + chosen.title), h('button', { type: 'button', class: 'btn ghost', onclick: () => { chosen = null; drawSel(); draw(); } }, '✕')) : h('div', { class: 'muted small' }, 'Receptas nepasirinktas'));
   const draw = () => {
-    const qv = search.value.trim().toLowerCase();
+    const qv = recipeMatcher(search.value);
     const types = SLOT_MEAL[slot.value] || [];
-    const items = recipes.filter(r => (!onlySlot.checked || types.includes(r.meal_type)) && (!qv || r.title.toLowerCase().includes(qv) || (r.ingredients || '').toLowerCase().includes(qv))).slice(0, 60);
+    const items = recipes.filter(r => (!onlySlot.checked || types.includes(r.meal_type)) && qv(r)).slice(0, 60);
     list.replaceChildren(...(items.length ? items.map(r => h('button', { type: 'button', class: 'ropt' + (chosen?.id === r.id ? ' on' : ''), onclick: () => { chosen = r; drawSel(); draw(); } },
       h('span', { class: 'grow' }, r.title), h('span', { class: 'muted small' }, [r.category, r.minutes && r.minutes + ' min.'].filter(Boolean).join(' · ')))) : [h('div', { class: 'muted small', style: 'padding:10px' }, 'Nerasta')]));
   };
