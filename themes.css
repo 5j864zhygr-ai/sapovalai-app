@@ -1,0 +1,138 @@
+/* Temos – programėlės išvaizda. Kiekviena tema yra kintamųjų rinkinys; pasirinkimas – Nustatymai → Išvaizda. */
+@font-face{font-family:'Cormorant Garamond';font-weight:700;font-display:swap;src:url(fonts/cormorant-garamond-latin-ext-700-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Cormorant Garamond';font-weight:700;font-display:swap;src:url(fonts/cormorant-garamond-latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Poiret One';font-weight:400;font-display:swap;src:url(fonts/poiret-one-latin-ext-400-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Poiret One';font-weight:400;font-display:swap;src:url(fonts/poiret-one-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Marcellus';font-weight:400;font-display:swap;src:url(fonts/marcellus-latin-ext-400-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Marcellus';font-weight:400;font-display:swap;src:url(fonts/marcellus-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+/* Metalai (akcentai) */
+:root,[data-metal="gold"]{--m1:#f8e8b0;--m2:#cfa24a;--m3:#94671f}
+[data-metal="rose"]{--m1:#fbdccf;--m2:#cf8b76;--m3:#8f5243}
+[data-metal="platinum"]{--m1:#ffffff;--m2:#bcc5ce;--m3:#77828d}
+[data-metal="bronze"]{--m1:#eec79a;--m2:#b07a42;--m3:#6e461f}
+
+/* Klasikinė – čia tik miniatiūrai; pati programėlė be temos naudoja styles.css */
+[data-theme="classic"]{--bg:#f4f6fb;--card:#fff;--ink:#1b2133;--muted:#6b7389;--line:#e6e9f2;--pri:#2f6bff;--on-pri:#fff;--t1:#5ab0ff;--t2:#1f7aff;--tile-ink:#fff;--pattern:none;--display:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--dw:700}
+
+/* Old Money: dramblio kaulo popierius, buteliuko žalia, auksas */
+[data-theme="oldmoney"]{--bg:#f2eada;--card:#fcf8ee;--ink:#1e2b25;--muted:#6a6653;--line:#ddcfae;--pri:#1f4a3a;--on-pri:#f8edcf;--pri-soft:#e6e6d2;--acc:#a9782b;
+  --t1:#2a5b49;--t2:#123226;--tile-ink:#f6ecd2;--has:#ead9a6;--has-ink:#3c2f0e;--tr:14px;--display:'Cormorant Garamond',Georgia,serif;--dw:700;
+  --pattern:repeating-linear-gradient(90deg,rgba(31,74,58,.055) 0 1px,transparent 1px 14px)}
+
+/* Privatus klubas: žalia oda su dygsniais, bordo plytelės */
+[data-theme="club"]{--bg:#0f231c;--card:#17332a;--ink:#f3e8cf;--muted:#adb096;--line:#2f5142;--pri:#d3ad5f;--on-pri:#1d1707;--pri-soft:#274536;--acc:#d3ad5f;
+  --t1:#6e2831;--t2:#360e15;--tile-ink:#f6e7c9;--has:#6e2831;--has-ink:#f6e7c9;--tr:16px;--display:'Cormorant Garamond',Georgia,serif;--dw:700;
+  --pattern:radial-gradient(circle at 50% 50%,rgba(211,173,95,.38) 0 1.6px,transparent 2.2px) 0 0/44px 44px,radial-gradient(circle at 50% 50%,rgba(211,173,95,.38) 0 1.6px,transparent 2.2px) 22px 22px/44px 44px,linear-gradient(45deg,transparent 48.6%,rgba(0,0,0,.34) 49.4% 50.6%,transparent 51.4%) 0 0/44px 44px,linear-gradient(-45deg,transparent 48.6%,rgba(0,0,0,.34) 49.4% 50.6%,transparent 51.4%) 0 0/44px 44px,radial-gradient(120% 70% at 50% 0,rgba(70,130,100,.35),transparent 70%)}
+
+/* Juodasis auksas: art deco spinduliai */
+[data-theme="deco"]{--bg:#0c0b0a;--card:#191613;--ink:#f5ead0;--muted:#aa9c7e;--line:#3a3222;--pri:#d9b560;--on-pri:#17120a;--pri-soft:#2c2617;--acc:#d9b560;
+  --t1:#26221b;--t2:#0d0b09;--tile-ink:#f5e6bd;--has:#5a4719;--has-ink:#fbeec8;--tr:4px;--display:'Poiret One',Futura,sans-serif;--dw:400;
+  --pattern:radial-gradient(95% 48% at 50% 0,transparent 30%,#0c0b0a 100%),repeating-conic-gradient(from 90deg at 50% -4%,rgba(217,181,96,.17) 0 2deg,transparent 2deg 9deg)}
+
+/* Jachtklubas: balta burė, gilus mėlis, žalvaris */
+[data-theme="yacht"]{--bg:#edf1f4;--card:#fff;--ink:#11253d;--muted:#5b6f84;--line:#d3dde5;--pri:#16375f;--on-pri:#fff;--pri-soft:#e1eaf2;--acc:#b3202c;
+  --t1:#23507f;--t2:#0d2340;--tile-ink:#fff;--has:#f2dda6;--has-ink:#3c2c05;--tr:18px;--display:Marcellus,Georgia,serif;--dw:400;
+  --pattern:repeating-linear-gradient(180deg,rgba(22,55,95,.05) 0 9px,transparent 9px 27px)}
+
+/* Toskanos vila: saulės tinkas ir terakota */
+[data-theme="tuscany"]{--bg:#f7e6d2;--card:#fff9ef;--ink:#42271a;--muted:#85654f;--line:#ecd3b8;--pri:#a2452a;--on-pri:#fff4e4;--pri-soft:#f8dfcb;--acc:#77803a;
+  --t1:#cf6f47;--t2:#8e371e;--tile-ink:#fff3e0;--has:#d9dca0;--has-ink:#38400f;--tr:26px;--display:Marcellus,Georgia,serif;--dw:400;
+  --pattern:radial-gradient(70% 40% at 90% 0,rgba(255,205,120,.6),transparent 70%),radial-gradient(80% 45% at 0 100%,rgba(119,128,58,.3),transparent 70%)}
+
+/* Baltijos gintaras: šviečiantis gintaras ant jūros rūko */
+[data-theme="amber"]{--bg:#e9edea;--card:#fffdf7;--ink:#2b2317;--muted:#6f6754;--line:#e0dac8;--pri:#96510c;--on-pri:#fff6e2;--pri-soft:#fbe9c8;--acc:#c9781b;
+  --t1:#f2ae3f;--t2:#a44f08;--tile-ink:#fff8e8;--has:#fbd889;--has-ink:#4a2c00;--tr:30px;--display:Marcellus,Georgia,serif;--dw:400;
+  --pattern:linear-gradient(180deg,#cfdde2 0,#e5ebe6 38%,#f4e7cc 78%,#ecd5a8 100%)}
+
+/* Šiaurės pašvaistė: naktinis dangus, stiklo plytelės */
+[data-theme="aurora"]{--bg:#0a1126;--card:#16203c;--ink:#eaf2ff;--muted:#9aabcb;--line:#2a375a;--pri:#67e6bd;--on-pri:#05231a;--pri-soft:#1b3a4a;--acc:#a98bff;
+  --t1:rgba(124,160,255,.30);--t2:rgba(70,220,180,.16);--tile-ink:#f2f8ff;--has:#35477f;--has-ink:#eaf2ff;--tr:24px;--display:Marcellus,Georgia,serif;--dw:400;
+  --pattern:radial-gradient(60% 26% at 22% 14%,rgba(74,240,180,.48),transparent 75%),radial-gradient(70% 30% at 85% 26%,rgba(150,105,255,.48),transparent 75%),radial-gradient(90% 26% at 45% 46%,rgba(50,180,215,.28),transparent 75%),linear-gradient(180deg,#0a1126,#0c1733 60%,#0a1126)}
+
+/* Operos ložė: aksominė užuolaida */
+[data-theme="opera"]{--bg:#2b0b14;--card:#40141f;--ink:#fae8d7;--muted:#dfbdb0;--line:#66303b;--pri:#dcb367;--on-pri:#26110a;--pri-soft:#5a2430;--acc:#dcb367;
+  --t1:#8d2338;--t2:#4b0c1a;--tile-ink:#fdeed9;--has:#8d2338;--has-ink:#fdeed9;--tr:20px;--display:'Cormorant Garamond',Georgia,serif;--dw:700;
+  --pattern:linear-gradient(180deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.45)),repeating-linear-gradient(90deg,#26080f 0,#4f1322 16px,#681a2e 24px,#4f1322 32px,#26080f 48px)}
+
+html[data-theme="club"],html[data-theme="deco"],html[data-theme="aurora"],html[data-theme="opera"]{color-scheme:dark}
+html[data-theme="oldmoney"],html[data-theme="yacht"],html[data-theme="tuscany"],html[data-theme="amber"]{color-scheme:light}
+
+/* ---------- Bendros temų taisyklės (tik kai tema pasirinkta) ---------- */
+html[data-theme]{background:var(--bg)}
+html[data-theme] body{background:transparent}
+html[data-theme] #bglayer{background:var(--pattern),var(--bg)}
+html[data-theme] body.has-bgimg #bglayer{background:center/cover no-repeat}
+html[data-theme] body.has-bgimg #bglayer::after{background:color-mix(in srgb,var(--bg) 62%,transparent)}
+html[data-theme] .top{background:color-mix(in srgb,var(--bg) 84%,transparent)}
+html[data-theme] .top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,transparent,var(--m2) 18%,var(--m1) 50%,var(--m2) 82%,transparent)}
+html[data-theme] .top h1,html[data-theme] .sheet h2,html[data-theme] .auth h1,html[data-theme] .cal-head b{font-family:var(--display);font-weight:var(--dw);letter-spacing:.005em}
+html[data-theme] .top h1{font-size:30px;line-height:1.15}
+html[data-theme] .sheet h2{font-size:25px}
+html[data-theme] .cal-head b{font-size:22px}
+html[data-theme] .card,html[data-theme] .hlink,html[data-theme] .cal,html[data-theme] .seg,html[data-theme] .sum div{border:1px solid var(--line)}
+html[data-theme] .hlink{border-color:color-mix(in srgb,var(--m2) 55%,var(--line))}
+html[data-theme] .card h3{letter-spacing:.07em}
+html[data-theme] .nav{border-top-color:color-mix(in srgb,var(--m2) 60%,var(--line))}
+html[data-theme] .fab{border:1px solid var(--m2);box-shadow:0 6px 18px rgba(0,0,0,.28)}
+html[data-theme] .splash{color:var(--muted)}
+
+/* Ikonos: emoji klasikinėje, linijinės – temose */
+.ico{display:none}
+html[data-theme] .emo{display:none}
+html[data-theme] .ico{display:block;fill:none;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;stroke:currentColor}
+html[data-theme] .nav .ico{width:25px;height:25px;stroke-width:1.5}
+html[data-theme] .hl-i{color:var(--ink)}
+html[data-theme] .hl-i .ico{width:24px;height:24px}
+
+/* Plytelės: emalė su metalo apvadu */
+html[data-theme] .tiles.big .tile{position:relative;overflow:hidden;color:var(--tile-ink);border-radius:var(--tr);background:linear-gradient(160deg,var(--tt1,var(--t1)),var(--tt2,var(--t2)));box-shadow:0 5px 14px rgba(0,0,0,.24),inset 0 0 0 1px var(--m2);gap:9px}
+html[data-theme] .tiles.big .tile::before{content:"";position:absolute;inset:5px;border:1px solid color-mix(in srgb,var(--m2) 50%,transparent);border-radius:max(1px,calc(var(--tr) - 5px));pointer-events:none}
+html[data-theme] .tiles.big .tile .i{font-size:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+html[data-theme] .tiles.big .ico{width:42px;height:42px;stroke:url(#metal)}
+html[data-theme] .tiles.big .tile .l{font-family:var(--display);font-weight:var(--dw);font-size:16px;line-height:1.1;letter-spacing:.01em}
+html[data-theme="deco"] .tiles.big .tile .l{font-size:14.5px;font-weight:400;-webkit-text-stroke:.35px currentColor}
+html[data-theme="yacht"] .tiles.big .tile .l,html[data-theme="tuscany"] .tiles.big .tile .l,html[data-theme="amber"] .tiles.big .tile .l,html[data-theme="aurora"] .tiles.big .tile .l{font-size:14px}
+html[data-theme="aurora"] .tiles.big .tile{backdrop-filter:blur(10px)}
+html[data-theme="amber"] .tiles.big .tile{background:radial-gradient(circle at 28% 20%,rgba(255,246,205,.8),transparent 34%),radial-gradient(circle at 74% 82%,rgba(255,196,84,.6),transparent 42%),linear-gradient(160deg,var(--tt1,var(--t1)),var(--tt2,var(--t2)))}
+html[data-theme="amber"] .tiles.big .ico{stroke:#fff6dc}
+html[data-theme="tuscany"] .tiles.big .ico{stroke:color-mix(in srgb,var(--m1) 88%,#fff)}
+html[data-theme="amber"] .tiles.big .tile .l{text-shadow:0 1px 2px rgba(80,35,0,.6)}
+/* Atspindys, perbėgantis per plyteles atidarius pradžią */
+html[data-theme] .tiles.big .tile::after{content:"";position:absolute;inset:-40%;background:linear-gradient(115deg,transparent 44%,rgba(255,250,225,.30) 50%,transparent 56%);transform:translateX(-90%);animation:sheen 1.5s .25s ease-out 1 both;pointer-events:none}
+@keyframes sheen{to{transform:translateX(90%)}}
+@media (prefers-reduced-motion:reduce){html[data-theme] .tiles.big .tile::after{animation:none}}
+
+/* Šeimos monograma pradžioje */
+.crest{display:none}
+html[data-theme] .crest{display:flex;align-items:center;gap:12px;margin:10px 0 12px;color:var(--ink)}
+html[data-theme] .crest::before,html[data-theme] .crest::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--m2))}
+html[data-theme] .crest::after{transform:scaleX(-1)}
+.crest .mono{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:var(--dw) 25px/1 var(--display);color:var(--tile-ink);background:linear-gradient(160deg,var(--tt1,var(--t1)),var(--tt2,var(--t2)));box-shadow:0 0 0 1px var(--m3),0 0 0 3px var(--m1),0 0 0 4px var(--m2),0 4px 10px rgba(0,0,0,.25)}
+html[data-theme="aurora"] .crest .mono{background:#1b2c55}
+html[data-theme] .home-date{text-align:center;color:var(--muted);letter-spacing:.06em;font-size:14px}
+
+/* Data ant nuotraukos – kad būtų įskaitoma ir be temos */
+body.has-bgimg .home-date{display:table;background:color-mix(in srgb,var(--card) 88%,transparent);color:var(--ink);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:600}
+html[data-theme] body.has-bgimg .home-date{margin-left:auto!important;margin-right:auto!important;font-weight:400}
+
+/* Temų pasirinkimas nustatymuose */
+.themes{--cap:var(--ink);--cap2:var(--muted);--sel:var(--pri);display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tprev{display:flex;flex-direction:column;gap:7px;padding:0;border:0;background:none;text-align:left;color:inherit;cursor:pointer;min-width:0}
+.tp-box{display:block;position:relative;border-radius:14px;overflow:hidden;padding:11px 10px 10px;background:var(--pattern),var(--bg);border:1px solid color-mix(in srgb,var(--m2) 60%,transparent)}
+.tprev[data-theme="classic"] .tp-box{background:var(--bg);border-color:#d5daea}
+.tp-h{display:block;font-family:var(--display);font-weight:var(--dw);font-size:17px;line-height:1.1;color:var(--ink);margin-bottom:8px}
+.tp-t{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.tp-t i{aspect-ratio:1;border-radius:calc(var(--tr,14px)*.42);background:linear-gradient(160deg,var(--t1),var(--t2));box-shadow:inset 0 0 0 1px var(--m2);display:grid;place-items:center}
+.tp-t i::after{content:"";width:34%;height:34%;border-radius:50%;border:1.5px solid var(--m1)}
+.tprev[data-theme="classic"] .tp-t i{box-shadow:none}
+.tprev[data-theme="classic"] .tp-t i::after{border-color:#fff}
+.tp-l{display:block;height:13px;margin-top:6px;border-radius:5px;background:var(--card);border:1px solid var(--line)}
+.tprev.on .tp-box{outline:3px solid var(--sel);outline-offset:2px}
+.tp-n{font-weight:600;font-size:15px;color:var(--cap)}
+.tp-d{display:block;font-size:12.5px;line-height:1.3;color:var(--cap2);font-weight:400;margin-top:1px}
+.metals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.metal{border:0;background:none;padding:0;font-size:12.5px;color:inherit;cursor:pointer}
+.metal b{display:block;height:40px;border-radius:12px;margin-bottom:5px;background:linear-gradient(115deg,var(--m3),var(--m2) 22%,var(--m1) 48%,var(--m2) 72%,var(--m3))}
+.metal.on b{outline:3px solid var(--ink);outline-offset:2px}
+.sub-h{font-weight:600;font-size:15px;margin:18px 0 8px}

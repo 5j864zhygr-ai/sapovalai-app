@@ -143,6 +143,27 @@ function pickFiles({ accept = 'image/*', multiple = false } = {}) {
 /* ---------- Ekrano karkasas ---------- */
 const TABS = [['home', '🏠', 'Pradžia'], ['calendar', '📅', 'Kalendorius'], ['chat', '💬', 'Pokalbiai']];
 const MODULES = [['lists', '🛒', 'Sąrašai'], ['photos', '🖼️', 'Nuotraukos'], ['places', '📍', 'Vietos'], ['contacts', '📇', 'Kontaktai'], ['docs', '📁', 'Dokumentai'], ['recipes', '🍲', 'Receptai'], ['meals', '🍽️', 'Savaitės meniu'], ['budget', '💶', 'Biudžetas'], ['settings', '⚙️', 'Nustatymai']];
+// Linijinės ikonos temoms (klasikinėje rodomi emoji – perjungia themes.css)
+const ICONS = {
+  home: 'M3.5 11 12 4l8.5 7M5.5 9.6V20h13V9.6M10 20v-5.5h4V20',
+  calendar: 'M4 6.5h16V20H4zM4 10.5h16M8 4v4M16 4v4M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01',
+  chat: 'M4 5.5h16v11h-9L7 20v-3.5H4zM8 9.5h8M8 12.8h5',
+  lists: 'M7 4h10l2 3v13H5V7zM5 7h14M9 10.5a3 3 0 0 0 6 0',
+  photos: 'M3.5 5h17v14h-17zM6 7.5h12v9H6zM6 14.5l3.5-3.5 3 3 2-2 3.5 3.5M14.6 9.8h.01',
+  places: 'M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 7l.9 2 2.1.2-1.6 1.4.5 2.1-1.9-1.1-1.9 1.1.5-2.1L9 9.200l2.100-.2z',
+  contacts: 'M5.500 3.500h13v17h-13zM3.500 7.500h3M3.500 12h3M3.500 16.500h3M12.500 11.800a2.300 2.300 0 1 0 0-4.600 2.300 2.300 0 0 0 0 4.600zM8.800 16.800c.3-2 1.800-3 3.700-3s3.400 1 3.700 3',
+  docs: 'M3.500 6.500h6l2 2.500h9v10h-17zM3.500 12h17M12 14v2.800M10.600 15.400h2.800',
+  recipes: 'M4 11.500h16c0 4.500-2.500 7-5 7.500H9c-2.500-.5-5-3-5-7.500zM2.500 11.500h19M9 8.500c-1-1 1-2 0-3.500M12 8.500c-1-1 1-2 0-3.500M15 8.500c-1-1 1-2 0-3.500',
+  meals: 'M12 17.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11zM12 14.800a2.800 2.800 0 1 0 0-5.600 2.800 2.800 0 0 0 0 5.600zM3.500 4v4.500M3.500 8.500V20M2 4v3c0 1 .5 1.500 1.500 1.500S5 8 5 7V4M20.500 20V4c-1.500 1-2 3-2 5.500v3h2',
+  budget: 'M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17zM12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM14.700 9.600a3 3 0 1 0 0 4.800M8.300 11.200h4.700M8.300 12.900h4.200',
+  settings: 'M12 15.200a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400zM12 3v3M12 18v3M3 12h3M18 12h3M5.640 5.640l2.120 2.120M16.240 16.240l2.120 2.120M5.640 18.360l2.120-2.120M16.240 7.760l2.120-2.120M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z'
+};
+function icon(id, emoji) {
+  const s = h('span', { class: 'emo' }, emoji);
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[id] || ''}"/></svg>`;
+  return [s, t.content.firstChild];
+}
 function layout(title, content, { back, fab, activeTab } = {}) {
   const tab = activeTab || (location.hash.slice(2).split('/')[0] || 'home');
   const tabOn = TABS.some(t => t[0] === tab) ? tab : 'home';
@@ -150,7 +171,7 @@ function layout(title, content, { back, fab, activeTab } = {}) {
     h('header', { class: 'top' }, back && h('button', { class: 'back', onclick: () => history.back() }, '‹ Atgal'), h('h1', {}, title)),
     h('main', {}, content),
     fab && h('button', { class: 'fab', onclick: fab, 'aria-label': 'Pridėti' }, '+'),
-    h('nav', { class: 'nav' }, TABS.map(([id, i, l]) => h('a', { href: '#/' + id, class: id === tabOn ? 'on' : '' }, h('span', { class: 'i' }, i), l)))
+    h('nav', { class: 'nav' }, TABS.map(([id, i, l]) => h('a', { href: '#/' + id, class: id === tabOn ? 'on' : '' }, h('span', { class: 'i' }, icon(id, i)), l)))
   ].filter(Boolean));
   window.scrollTo(0, 0);
 }
@@ -266,13 +287,14 @@ async function homeView() {
   const exp = budget.filter(b => b.kind === 'expense').reduce((a, b) => a + +b.amount, 0);
   const inc = budget.filter(b => b.kind === 'income').reduce((a, b) => a + +b.amount, 0);
   const pst = await pushState().catch(() => 'unsupported');
-  const link = (href, icon, label, dot, right) => h('a', { class: 'hlink', href },
-    h('span', { class: 'hl-i' }, icon), h('span', { class: 'hl-t' }, label), dot && h('span', { class: 'rdot', 'aria-label': 'yra naujienų' }),
+  const link = (href, emo, label, dot, right) => h('a', { class: 'hlink', href },
+    h('span', { class: 'hl-i' }, icon(href.slice(2), emo)), h('span', { class: 'hl-t' }, label), dot && h('span', { class: 'rdot', 'aria-label': 'yra naujienų' }),
     h('span', { class: 'grow' }), right, h('span', { class: 'hl-c' }, '›'));
   layout(`Labas, ${S.me?.display_name || ''}`, [
     pst === 'off' && isStandalone() && h('div', { class: 'card', style: 'display:flex;gap:10px;align-items:center' }, h('span', { style: 'font-size:26px' }, '🔔'), h('div', { class: 'grow small' }, 'Įjunkite pranešimus, kad matytumėte šeimos pakeitimus'), h('button', { class: 'btn', onclick: async () => { try { await enablePush(); homeView(); } catch (x) { err(x); } } }, 'Įjungti')),
-    h('p', { class: 'muted', style: 'margin:0 0 10px' }, dayLabel(today)),
-    h('div', { class: 'tiles big' }, MODULES.map(([id, i, l]) => h('a', { class: 'tile', href: '#/' + id }, h('span', { class: 'i' }, i), h('span', { class: 'l' }, l)))),
+    h('div', { class: 'crest', 'aria-hidden': 'true' }, h('span', { class: 'mono' }, (S.family?.name || 'Š').trim()[0].toUpperCase())),
+    h('p', { class: 'muted home-date', style: 'margin:0 0 10px' }, dayLabel(today)),
+    h('div', { class: 'tiles big' }, MODULES.map(([id, i, l]) => h('a', { class: 'tile', href: '#/' + id }, h('span', { class: 'i' }, icon(id, i)), h('span', { class: 'l' }, l)))),
     h('div', { class: 'hlinks' },
       link('#/calendar', '📅', 'Artimiausi įvykiai', evs.length > 0),
       link('#/meals', '🍽️', 'Šiandien valgome', meals.length > 0),
@@ -1400,6 +1422,7 @@ async function settingsView() {
   const shareText = `Prisijunk prie mūsų šeimos programėlės „${fam.name}“: ${location.origin + location.pathname}\nPakvietimo kodas: ${fam.invite_code}`;
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent); const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   layout('Nustatymai', [
+    themeCard(),
     h('div', { class: 'card' }, h('h3', {}, 'Pakvieskite šeimos narius'), h('div', { class: 'code' }, fam.invite_code),
       h('p', { class: 'small muted' }, 'Šeimos narys atsidaro programėlę, užsiregistruoja ir įveda šį kodą.'),
       h('button', { class: 'btn block', onclick: async () => { try { if (navigator.share) await navigator.share({ text: shareText }); else { await navigator.clipboard.writeText(shareText); toast('Nukopijuota'); } } catch { } } }, 'Siųsti pakvietimą')),
@@ -1412,7 +1435,7 @@ async function settingsView() {
       h('button', { class: 'btn sec block', onclick: async () => { try { await q(sb.from('family_members').update({ display_name: name.value.trim() || S.me.display_name }).eq('family_id', fid()).eq('user_id', S.user.id)); await q(sb.from('families').update({ name: famName.value.trim() || fam.name }).eq('id', fid())); await loadMembers(); toast('Išsaugota'); } catch (x) { err(x); } } }, 'Išsaugoti')),
     await pushCard(),
     await remindersCard(),
-    await tileColorCard(),
+    !look().theme && await tileColorCard(),
     await backgroundCard(),
     await feedsCard(),
     await ticketsCard(),
@@ -1457,6 +1480,59 @@ function memberPasswordForm(m) {
   });
 }
 
+/* ---------- Temos ---------- */
+const THEMES = [
+  ['oldmoney', 'Old Money', 'Buteliuko žalia, dramblio kaulas, auksas', '#f2eada'],
+  ['club', 'Privatus klubas', 'Dygsniuota oda ir bordo emalė', '#0f231c'],
+  ['deco', 'Juodasis auksas', 'Art deco vakaras', '#0c0b0a'],
+  ['opera', 'Operos ložė', 'Vyšninis aksomas', '#2b0b14'],
+  ['yacht', 'Jachtklubas', 'Gilus mėlis ir žalvaris', '#edf1f4'],
+  ['tuscany', 'Toskanos vila', 'Terakota ir vakaro saulė', '#f7e6d2'],
+  ['amber', 'Baltijos gintaras', 'Gintaras jūros rūke', '#e9edea'],
+  ['aurora', 'Šiaurės pašvaistė', 'Naktinis dangus ir stiklas', '#0a1126'],
+  ['', 'Klasikinė', 'Spalvotos ikonos, kaip buvo', '']
+];
+const METALS = [['gold', 'Auksas'], ['rose', 'Rožinis'], ['platinum', 'Platina'], ['bronze', 'Bronza']];
+const themeMetal = id => id === 'aurora' ? 'platinum' : 'gold';
+// look = { theme, metal, tile, photo } – saugoma prie žmogaus nustatymų, kad galiotų visuose jo įrenginiuose
+function look() {
+  let l = S.prefs?.look;
+  if (!S.prefs) { try { l = JSON.parse(localStorage.getItem('look') || 'null'); } catch { } }
+  l = l || {};
+  return THEMES.some(t => t[0] === l.theme) ? l : { ...l, theme: '' };
+}
+function applyLook() {
+  const l = look(), el = document.documentElement, t = THEMES.find(x => x[0] === l.theme);
+  try { localStorage.setItem('look', JSON.stringify(l)); } catch { }
+  if (l.theme) { el.dataset.theme = l.theme; el.dataset.metal = l.metal || themeMetal(l.theme); } else { delete el.dataset.theme; delete el.dataset.metal; }
+  const c = l.theme && TILE_COLORS.find(x => x[1] === l.tile);
+  if (c) { el.style.setProperty('--tt1', c[0]); el.style.setProperty('--tt2', c[1]); } else { el.style.removeProperty('--tt1'); el.style.removeProperty('--tt2'); }
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t && t[3] || '#2f6bff');
+}
+async function saveLook(patch) {
+  const next = { ...look(), ...patch };
+  try { await savePrefs({ look: next }); } catch (x) { err(x); return; }
+  applyLook(); await syncBackground();
+  const y = scrollY; await settingsView(); scrollTo(0, y);
+}
+function themeCard() {
+  const l = look();
+  return h('div', { class: 'card' }, h('h3', {}, 'Išvaizda'),
+    h('p', { class: 'small muted' }, 'Tema keičiasi tik jums – kiekvienas šeimos narys gali turėti savo.'),
+    h('div', { class: 'themes' }, THEMES.map(([id, n, d]) => h('button', { type: 'button', class: 'tprev' + (id === l.theme ? ' on' : ''), 'aria-pressed': id === l.theme ? 'true' : 'false',
+      'data-theme': id || 'classic', 'data-metal': themeMetal(id), onclick: () => saveLook({ theme: id, metal: null, tile: null, photo: false }) },
+      h('span', { class: 'tp-box' }, h('span', { class: 'tp-h' }, 'Labas'), h('span', { class: 'tp-t' }, h('i'), h('i'), h('i')), h('span', { class: 'tp-l' })),
+      h('span', { class: 'tp-n' }, n + (id === l.theme ? ' ✓' : ''), h('span', { class: 'tp-d' }, d))))),
+    l.theme && [
+      h('div', { class: 'sub-h' }, 'Akcentų metalas'),
+      h('div', { class: 'metals' }, METALS.map(([id, n]) => h('button', { type: 'button', class: 'metal' + (id === (l.metal || themeMetal(l.theme)) ? ' on' : ''), 'data-metal': id, onclick: () => saveLook({ metal: id }) }, h('b'), n))),
+      h('div', { class: 'sub-h' }, 'Plytelių spalva'),
+      h('div', { class: 'swatches' }, [[null, null, 'Temos'], ...TILE_COLORS].map(([a, b, n]) => h('button', { type: 'button', class: 'swatch' + ((l.tile || null) === b ? ' on' : ''), title: n,
+        style: b ? `background:linear-gradient(160deg,${a},${b})` : 'background:linear-gradient(160deg,var(--t1),var(--t2));color:var(--tile-ink);font-size:11px;box-shadow:inset 0 0 0 1px var(--m2)',
+        onclick: () => saveLook({ tile: b }) }, (l.tile || null) === b ? '✓' : (b ? '' : 'Temos'))))
+    ]);
+}
+
 /* ---------- Priminimų nustatymai ir ikonų spalva ---------- */
 const TILE_COLORS = [['#ffa057', '#ff7a1f', 'Oranžinė'], ['#5ab0ff', '#1f7aff', 'Mėlyna'], ['#5fd38d', '#1fa85a', 'Žalia'], ['#b58cff', '#7a3fff', 'Violetinė'], ['#ff7aa8', '#e8336f', 'Rožinė'], ['#ff6b6b', '#d63a3a', 'Raudona'], ['#40d4c4', '#13a394', 'Turkio'], ['#8a97a8', '#556274', 'Pilka'], ['#ffd25a', '#f0a800', 'Geltona']];
 function applyTileColor(c) {
@@ -1466,10 +1542,12 @@ function applyTileColor(c) {
   r.setProperty('--tileShadow', t[1] + '47');
 }
 try { applyTileColor(localStorage.getItem('tileColor')); } catch { }
+try { applyLook(); } catch { }
 async function loadPrefs() {
   try {
     const [p] = await q(sb.from('reminder_prefs').select('*').eq('user_id', S.user.id));
     S.prefs = p || { event_days: [1, 0], hour_before: true, bday_days: [7, 1, 0], ticket_days: [7, 3], send_hour: 8, tile_color: null };
+    applyLook();
     if (S.prefs.tile_color) { applyTileColor(S.prefs.tile_color); try { localStorage.setItem('tileColor', S.prefs.tile_color); } catch { } }
     syncBackground();
   } catch { S.prefs = null; }
@@ -1544,6 +1622,8 @@ function bgLayer() {
 }
 function applyBackground(color, imgUrl) {
   const r = document.documentElement.style;
+  const l = look();
+  if (l.theme) { color = ''; if (!l.photo) imgUrl = ''; } // temoje – jos fonas, nebent įjungta sava nuotrauka
   const c = BG_COLORS.find(x => x[0] === color);
   if (c && c[0]) r.setProperty('--bg', isDark() ? c[1] : c[0]); else r.removeProperty('--bg');
   const el = bgLayer();
@@ -1571,20 +1651,22 @@ async function syncBackground() {
 async function backgroundCard() {
   const p = S.prefs || {};
   const cur = p.bg_color || '';
+  const themed = !!look().theme;
   const thumb = p.bg_path ? await bgUrlFor(p.bg_path) : '';
   return h('div', { class: 'card' }, h('h3', {}, '🖼️ Fonas'),
-    h('p', { class: 'small muted' }, 'Pasirinkite fono spalvą arba įkelkite savo nuotrauką.'),
-    h('div', { class: 'swatches' }, BG_COLORS.map(([l, d, n]) => h('button', {
+    h('p', { class: 'small muted' }, themed ? 'Tema turi savo foną. Vietoj jo galite rodyti savo nuotrauką.' : 'Pasirinkite fono spalvą arba įkelkite savo nuotrauką.'),
+    themed && p.bg_path && h('label', { class: 'row', style: 'gap:12px' }, h('input', { type: 'checkbox', checked: !!look().photo, onchange: e => saveLook({ photo: e.target.checked }) }), h('span', { class: 'grow' }, 'Rodyti mano nuotrauką')),
+    !themed && h('div', { class: 'swatches' }, BG_COLORS.map(([l, d, n]) => h('button', {
       type: 'button', class: 'swatch bg' + (!p.bg_path && l === cur ? ' on' : ''), title: n,
       style: l ? `background:${isDark() ? d : l};color:var(--ink)` : 'background:var(--card);color:var(--ink);font-size:11px',
       onclick: async () => { try { await savePrefs({ bg_color: l || null, bg_path: null }); await syncBackground(); } catch (x) { err(x); } settingsView(); }
     }, !p.bg_path && l === cur ? '✓' : (l ? '' : 'Num.')))),
-    thumb && h('div', { class: 'bg-thumb', style: `background-image:url("${thumb}")` }, h('span', {}, '✓ Dabartinė nuotrauka')),
+    thumb && h('div', { class: 'bg-thumb', style: `background-image:url("${thumb}")` }, h('span', {}, !themed || look().photo ? '✓ Dabartinė nuotrauka' : 'Išsaugota nuotrauka')),
     h('div', { class: 'two', style: 'margin-top:10px' },
       h('button', { class: 'btn sec', onclick: async () => {
         const [f] = await pickFiles(); if (!f) return;
         const done = busy('Įkeliama nuotrauka…');
-        try { const path = await withTimeout(upload('backgrounds', f, true, 1600), 60000); await savePrefs({ bg_path: path }); await syncBackground(); toast('Fonas pakeistas'); }
+        try { const path = await withTimeout(upload('backgrounds', f, true, 1600), 60000); await savePrefs(themed ? { bg_path: path, look: { ...look(), photo: true } } : { bg_path: path }); await syncBackground(); toast('Fonas pakeistas'); }
         catch (x) { err(x); } finally { done(); }
         settingsView();
       } }, '📷 Įkelti nuotrauką'),
